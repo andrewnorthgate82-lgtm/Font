@@ -58,18 +58,44 @@ if sys.platform == 'win32':
 
 # جدول تعداد حوزه‌ها / کانون‌های ۳۲ ناحیه استان اصفهان
 # جدول تعداد حوزه‌ها / کانون‌های ۳۲ ناحیه استان اصفهان (۲۲۹ حوزه تابعه)
-BRANCH_MAP = {
-    'آران و بیدگل': 10, 'اردستان': 6, 'امام حسین(ع)': 5, 'امام رضا(ع)': 22,
-    'امام صادق(ع)': 22, 'امام علی(ع)': 6, 'برخوار': 5, 'بویین و میاندشت': 3,
-    'تیران و کرون': 6, 'جرقویه': 4, 'چادگان': 5, 'خمینی شهر': 9,
-    'خوانسار': 3, 'خور و بیابانک': 2, 'درچه': 4, 'دهاقان': 3,
-    'سمیرم': 7, 'شاهین شهر': 9, 'شهرضا': 8, 'فریدن': 4,
-    'فریدون شهر': 3, 'فلاورجان': 11, 'کاشان': 15, 'کوهپایه': 4,
-    'گلپایگان': 5, 'لنجان': 12, 'مبارکه': 8, 'نایین': 4,
-    'نجف آباد': 14, 'نطنز': 4, 'ورزنه': 2, 'هرند': 4
+# جدول تعداد حوزه‌های ۳۲ ناحیه استان اصفهان به تفکیک برادر و خواهر (۱۲۸ برادر + ۱۰۰ خواهر = ۲۲۸ حوزه کل)
+BRANCH_GENDER_MAP = {
+    'آران و بیدگل': {'brother': 5, 'sister': 5, 'total': 10},
+    'امام حسین(ع)': {'brother': 3, 'sister': 2, 'total': 5},
+    'امام رضا(ع)': {'brother': 11, 'sister': 11, 'total': 22},
+    'امام صادق(ع)': {'brother': 11, 'sister': 11, 'total': 22},
+    'امام علی(ع)': {'brother': 3, 'sister': 3, 'total': 6},
+    'اردستان': {'brother': 4, 'sister': 2, 'total': 6},
+    'برخوار': {'brother': 3, 'sister': 2, 'total': 5},
+    'بویین و میاندشت': {'brother': 1, 'sister': 1, 'total': 2},
+    'تیران و کرون': {'brother': 4, 'sister': 2, 'total': 6},
+    'جرقویه': {'brother': 2, 'sister': 2, 'total': 4},
+    'چادگان': {'brother': 3, 'sister': 2, 'total': 5},
+    'خمینی شهر': {'brother': 5, 'sister': 4, 'total': 9},
+    'خوانسار': {'brother': 2, 'sister': 1, 'total': 3},
+    'خور و بیابانک': {'brother': 1, 'sister': 1, 'total': 2},
+    'درچه': {'brother': 2, 'sister': 2, 'total': 4},
+    'دهاقان': {'brother': 2, 'sister': 1, 'total': 3},
+    'سمیرم': {'brother': 4, 'sister': 3, 'total': 7},
+    'شاهین شهر': {'brother': 5, 'sister': 4, 'total': 9},
+    'شهرضا': {'brother': 5, 'sister': 3, 'total': 8},
+    'فریدن': {'brother': 2, 'sister': 2, 'total': 4},
+    'فریدون شهر': {'brother': 2, 'sister': 1, 'total': 3},
+    'فلاورجان': {'brother': 6, 'sister': 5, 'total': 11},
+    'کاشان': {'brother': 9, 'sister': 6, 'total': 15},
+    'کوهپایه': {'brother': 2, 'sister': 2, 'total': 4},
+    'گلپایگان': {'brother': 3, 'sister': 2, 'total': 5},
+    'لنجان': {'brother': 8, 'sister': 4, 'total': 12},
+    'مبارکه': {'brother': 5, 'sister': 3, 'total': 8},
+    'نایین': {'brother': 2, 'sister': 2, 'total': 4},
+    'نجف آباد': {'brother': 8, 'sister': 6, 'total': 14},
+    'نطنز': {'brother': 2, 'sister': 2, 'total': 4},
+    'ورزنه': {'brother': 1, 'sister': 1, 'total': 2},
+    'هرند': {'brother': 2, 'sister': 2, 'total': 4}
 }
 
-DISTRICTS = list(BRANCH_MAP.keys())
+BRANCH_MAP = {k: v['total'] for k, v in BRANCH_GENDER_MAP.items()}
+DISTRICTS = list(BRANCH_GENDER_MAP.keys())
 
 # اوزان جدید مصوب ارزیابی:
 # بخش اول: آموزش با وزن کلی ۶۰٪ (شامل حضوری با وزن ۶۰ از آموزش = ۳۶٪ کل، و مجازی با وزن ۴۰ از آموزش = ۲۴٪ کل)
@@ -937,40 +963,150 @@ def get_tier_3_levels(score, scale_mode='0-100'):
 # ۸. موتور اصلی ارزیابی دوره‌ای و تولید اکسل نهایی
 # ==============================================================================
 
+def detect_gender_sector(fname, folder_label, wb=None):
+    """
+    تشخیص بخش برادر / خواهر / مشترک از روی نام فایل، پوشه و کاربرگ‌ها
+    """
+    fname_norm = robust_text_norm(fname)
+    folder_norm = robust_text_norm(folder_label)
+
+    sis_patterns = ['خواهر', 'خواهران', 'خواهرها', 'بانوان', 'sister', 'sis']
+    bro_patterns = ['برادر', 'برادران', 'برادرها', 'اقایان', 'آقایان', 'brother', 'bro']
+
+    is_sis_fn = any(p in fname_norm for p in sis_patterns)
+    is_bro_fn = any(p in fname_norm for p in bro_patterns)
+    if is_sis_fn and not is_bro_fn:
+        return 'sister', 'نام فایل (خواهران)'
+    if is_bro_fn and not is_sis_fn:
+        return 'brother', 'نام فایل (برادران)'
+
+    is_sis_fol = any(p in folder_norm for p in sis_patterns)
+    is_bro_fol = any(p in folder_norm for p in bro_patterns)
+    if is_sis_fol and not is_bro_fol:
+        return 'sister', 'پوشه (خواهران)'
+    if is_bro_fol and not is_sis_fol:
+        return 'brother', 'پوشه (برادران)'
+
+    if wb is not None:
+        sis_sheet = False
+        bro_sheet = False
+        for sname in wb.sheetnames:
+            sn_norm = robust_text_norm(sname)
+            if any(p in sn_norm for p in sis_patterns):
+                sis_sheet = True
+            if any(p in sn_norm for p in bro_patterns):
+                bro_sheet = True
+        if sis_sheet and not bro_sheet:
+            return 'sister', 'نام شیت (خواهران)'
+        if bro_sheet and not sis_sheet:
+            return 'brother', 'نام شیت (برادران)'
+
+    return 'joint', 'گزارش مشترک ناحیه'
+
+
+def calc_section_metrics_and_score(branches_count, actuals, n_months, cfg):
+    """
+    محاسبه شاخص‌ها و نمره مستقل ۵۰ نمره‌ای هر بخش (خواهر / برادر)
+    و تعیین میزان مازاد فعالیت بخش (surplus) جهت سرشکن به طرف مقابل
+    """
+    t_hoz = branches_count * cfg['hozori_mult']
+    t_maj = branches_count * cfg['majazi_mult']
+    t_kha = branches_count * cfg['khalagh_mult']
+    t_tol = branches_count * cfg['tolid_mult']
+
+    a_hoz = actuals['hozori']
+    a_maj = actuals['majazi']
+    a_kha = actuals['khalagh']
+    a_tol = actuals['tolid']
+    f_cnt = len(actuals['months_found'])
+
+    r_hoz = (a_hoz / t_hoz) if t_hoz > 0 else 0.0
+    r_maj = (a_maj / t_maj) if t_maj > 0 else 0.0
+    r_kha = (a_kha / t_kha) if t_kha > 0 else 0.0
+    r_tol = (a_tol / t_tol) if t_tol > 0 else 0.0
+    r_rep = min(1.0, f_cnt / n_months) if n_months > 0 else 0.0
+
+    # در سهم ۵۰ نمره‌ای بخش:
+    # ۱. سبد آموزش (۶۰٪ از ۵۰ نمره = ۳۰ نمره)
+    # ۱۸ نمره حضوری (۶۰٪ آموزش) + ۱۲ نمره مجازی (۴۰٪ آموزش) با جبران متقابل
+    raw_training_pts = (18.0 * r_hoz) + (12.0 * r_maj)
+    training_pts = min(30.0, raw_training_pts)
+    surplus_training_pts = max(0.0, raw_training_pts - 30.0)
+
+    # ۲. سواد رسانه خلاقانه (۱۵٪ از ۵۰ نمره = ۷.۵ نمره)
+    raw_khalagh_pts = 7.5 * r_kha
+    khalagh_pts = min(7.5, raw_khalagh_pts + surplus_training_pts)
+    surplus_khalagh_pts = max(0.0, (raw_khalagh_pts + surplus_training_pts) - 7.5)
+
+    # ۳. تولید محتوا (۲۰٪ از ۵۰ نمره = ۱۰ نمره)
+    raw_tolid_pts = 10.0 * r_tol
+    tolid_pts = min(10.0, raw_tolid_pts)
+    surplus_tolid_pts = max(0.0, raw_tolid_pts - 10.0)
+
+    # ۴. نمره گزارشات (۵٪ از ۵۰ نمره = ۲.۵ نمره)
+    reports_pts = 2.5 * r_rep
+
+    # جمع نمره مستقل (با سقف ۵۰ نمره)
+    indep_unrounded = training_pts + khalagh_pts + tolid_pts + reports_pts
+    indep_score = min(50.0, round(indep_unrounded, 1))
+
+    # محاسبه کل امتیاز تولیدشده توسط بخش بدون اعمال سقف ۵۰:
+    # شامل امتیاز شاخص‌ها + مازادهای احتمالی فراتر از سقف
+    raw_score_full = raw_training_pts + raw_khalagh_pts + (10.0 * min(1.0, r_tol)) + reports_pts
+    surplus_pts = max(0.0, round(raw_score_full - 50.0, 1))
+
+    return {
+        'branches': branches_count,
+        't_hoz': t_hoz, 't_maj': t_maj, 't_kha': t_kha, 't_tol': t_tol,
+        'a_hoz': a_hoz, 'a_maj': a_maj, 'a_kha': a_kha, 'a_tol': a_tol,
+        'r_hoz': r_hoz, 'r_maj': r_maj, 'r_kha': r_kha, 'r_tol': r_tol, 'r_rep': r_rep,
+        'training_pts': round(training_pts, 1),
+        'khalagh_pts': round(khalagh_pts, 1),
+        'tolid_pts': round(tolid_pts, 1),
+        'reports_pts': round(reports_pts, 1),
+        'independent_score': indep_score,
+        'surplus_pts': surplus_pts,
+        'months_found': actuals['months_found']
+    }
+
+
 def run_period_evaluation(selected_months=None, selected_scale=None):
     n_months = selected_months if selected_months in [2, 3, 6] else 3
     scale_mode = selected_scale if selected_scale in ['0-100', '70-100'] else '0-100'
 
     cfg = PERIOD_CONFIGS[n_months]
     scale_label_fa = "مقیاس واقعی (۰ تا ۱۰۰)" if scale_mode == '0-100' else "مقیاس استاندارد نسرا (۷۰ تا ۱۰۰)"
-    score_header_fa = "نمره واقعی (۰-۱۰۰)" if scale_mode == '0-100' else "نمره نسرا (۷۰-۱۰۰)"
+    score_header_fa = "نمره کل (۰-۱۰۰)" if scale_mode == '0-100' else "نمره نسرا (۷۰-۱۰۰)"
 
-    safe_print("\n" + "=" * 80)
+    safe_print("\n" + "=" * 90)
     safe_print(f"📌 دوره انتخابی: عملکرد {cfg['title']} ({cfg['title_en']})")
     safe_print(f"📊 مقیاس انتخابی نمره‌دهی: {scale_label_fa}")
-    safe_print(f"🎯 حدانتظارها: ضریب {n_months} برابری اهداف ماهانه")
-    safe_print("⚖️ اوزان ارزیابی: ۶۰٪ آموزش (۳۶٪ حضوری + ۲۴٪ مجازی با سرشکن متقابل) | ۱۵٪ خلاقانه | ۲۰٪ تولید محتوا | ۵٪ گزارشات")
-    safe_print("=" * 80)
+    safe_print("⚖️ ساختار ارزیابی: ۵۰ نمره برادر + ۵۰ نمره خواهر = ۱۰۰ نمره کامل ناحیه")
+    safe_print("🔄 منطق سرشکن: انتقال مازاد فعالیت خواهر یا برادر به طرف مقابل با ثبت دقیق منشأ نمره")
+    safe_print("=" * 90)
 
     subdirs, all_files = scan_reports_directory('reports')
-    safe_print("-" * 80)
+    safe_print("-" * 90)
 
-    # مقداردهی اولیه آمار تجمعی ۳۲ شهرستان
+    # مقداردهی اولیه آمار تجمعی ۳۲ شهرستان به تفکیک برادر و خواهر
     accumulated = {}
     for dn in DISTRICTS:
         accumulated[dn] = {
-            'files_count': 0,
-            'months_found': [],
-            'files': [],
-            'hozori': 0,
-            'majazi': 0,
-            'khalagh': 0,
-            'tolid': 0
+            'brother': {
+                'files_count': 0, 'months_found': [], 'files': [],
+                'hozori': 0, 'majazi': 0, 'khalagh': 0, 'tolid': 0
+            },
+            'sister': {
+                'files_count': 0, 'months_found': [], 'files': [],
+                'hozori': 0, 'majazi': 0, 'khalagh': 0, 'tolid': 0
+            },
+            'all_files_count': 0,
+            'all_months_found': []
         }
 
     audit_logs = []
 
-    # پردازش مستقیم، فوق‌سریع و ایمن تک‌تک فایل‌های کشف‌شده
+    # پردازش مستقیم تک‌تک فایل‌های کشف‌شده
     for fpath, folder_label, fname in all_files:
         audit_entry = {
             'filename': fname,
@@ -978,6 +1114,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
             'path': fpath,
             'month': None,
             'district': None,
+            'sector': 'مشترک',
             'reason': None,
             'hoz': 0, 'maj': 0, 'kha': 0, 'tol': 0,
             'status': 'ناموفق',
@@ -998,22 +1135,72 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
                 continue
 
             hoz_val, maj_val, kha_val, tol_val = extract_workbook_indicators(wb)
+            sector, sector_reason = detect_gender_sector(fname, folder_label, wb)
 
             # برچسب‌گذاری ماه
             detected_month = detect_month_from_name(folder_label) or detect_month_from_name(fname)
-            month_tag = detected_month or (folder_label if folder_label else f"گزارش {accumulated[detected]['files_count'] + 1}")
+            month_tag = detected_month or (folder_label if folder_label else f"گزارش {accumulated[detected]['all_files_count'] + 1}")
 
-            accumulated[detected]['files_count'] += 1
-            if month_tag not in accumulated[detected]['months_found']:
-                accumulated[detected]['months_found'].append(month_tag)
-            accumulated[detected]['files'].append(f"{folder_label}/{fname}" if folder_label else fname)
-            accumulated[detected]['hozori'] += hoz_val
-            accumulated[detected]['majazi'] += maj_val
-            accumulated[detected]['khalagh'] += kha_val
-            accumulated[detected]['tolid'] += tol_val
+            accumulated[detected]['all_files_count'] += 1
+            if month_tag not in accumulated[detected]['all_months_found']:
+                accumulated[detected]['all_months_found'].append(month_tag)
+
+            file_entry = f"{folder_label}/{fname}" if folder_label else fname
+
+            if sector == 'brother':
+                acc_sec = accumulated[detected]['brother']
+                acc_sec['files_count'] += 1
+                if month_tag not in acc_sec['months_found']:
+                    acc_sec['months_found'].append(month_tag)
+                acc_sec['files'].append(file_entry)
+                acc_sec['hozori'] += hoz_val
+                acc_sec['majazi'] += maj_val
+                acc_sec['khalagh'] += kha_val
+                acc_sec['tolid'] += tol_val
+                sec_desc = "برادر"
+            elif sector == 'sister':
+                acc_sec = accumulated[detected]['sister']
+                acc_sec['files_count'] += 1
+                if month_tag not in acc_sec['months_found']:
+                    acc_sec['months_found'].append(month_tag)
+                acc_sec['files'].append(file_entry)
+                acc_sec['hozori'] += hoz_val
+                acc_sec['majazi'] += maj_val
+                acc_sec['khalagh'] += kha_val
+                acc_sec['tolid'] += tol_val
+                sec_desc = "خواهر"
+            else:
+                # گزارش مشترک ناحیه: تسهیم عملکرد به نسبت حوزه‌های برادر و خواهر
+                b_bro = BRANCH_GENDER_MAP[detected]['brother']
+                b_sis = BRANCH_GENDER_MAP[detected]['sister']
+                b_tot = b_bro + b_sis
+                ratio_bro = b_bro / b_tot
+                ratio_sis = b_sis / b_tot
+
+                acc_b = accumulated[detected]['brother']
+                acc_b['files_count'] += 1
+                if month_tag not in acc_b['months_found']:
+                    acc_b['months_found'].append(month_tag)
+                acc_b['files'].append(file_entry)
+                acc_b['hozori'] += int(round(hoz_val * ratio_bro))
+                acc_b['majazi'] += int(round(maj_val * ratio_bro))
+                acc_b['khalagh'] += int(round(kha_val * ratio_bro))
+                acc_b['tolid'] += int(round(tol_val * ratio_bro))
+
+                acc_s = accumulated[detected]['sister']
+                acc_s['files_count'] += 1
+                if month_tag not in acc_s['months_found']:
+                    acc_s['months_found'].append(month_tag)
+                acc_s['files'].append(file_entry)
+                acc_s['hozori'] += int(round(hoz_val * ratio_sis))
+                acc_s['majazi'] += int(round(maj_val * ratio_sis))
+                acc_s['khalagh'] += int(round(kha_val * ratio_sis))
+                acc_s['tolid'] += int(round(tol_val * ratio_sis))
+                sec_desc = f"مشترک (برادر {int(round(ratio_bro*100))}% / خواهر {int(round(ratio_sis*100))}%)"
 
             audit_entry['district'] = detected
             audit_entry['reason'] = detection_reason
+            audit_entry['sector'] = sec_desc
             audit_entry['month'] = month_tag
             audit_entry['hoz'] = hoz_val
             audit_entry['maj'] = maj_val
@@ -1023,7 +1210,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
             audit_logs.append(audit_entry)
 
             src_info = f"«{folder_label}»" if folder_label else "مستقیم"
-            safe_print(f"✓ [{detected}] ({src_info} | {month_tag}): +{hoz_val} حضوری | +{maj_val} مجازی | +{kha_val} خلاقانه | +{tol_val} تولید")
+            safe_print(f"✓ [{detected}] ({sec_desc} | {src_info} | {month_tag}): +{hoz_val} حضوری | +{maj_val} مجازی | +{kha_val} خلاقانه | +{tol_val} تولید")
 
         except Exception as e:
             msg = f"خطا در پردازش فایل '{fname}': {e}"
@@ -1039,63 +1226,64 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
                 except Exception:
                     pass
 
-    safe_print("-" * 80)
-    safe_print("📊 محاسبه نمرات بر مبنای اوزان مصوب، سرریز آموزش و سقف ۱۰۰٪...")
+    safe_print("-" * 90)
+    safe_print("📊 محاسبه نمرات تفکیکی برادر و خواهر و اعمال سرشکن مازاد فعالیت...")
 
     results = []
     for dn in DISTRICTS:
-        b_count = BRANCH_MAP[dn]
-        t_hoz = b_count * cfg['hozori_mult']
-        t_maj = b_count * cfg['majazi_mult']
-        t_kha = b_count * cfg['khalagh_mult']
-        t_tol = b_count * cfg['tolid_mult']
+        b_info = BRANCH_GENDER_MAP[dn]
+        b_bro = b_info['brother']
+        b_sis = b_info['sister']
+        b_tot = b_info['total']
 
         acc = accumulated[dn]
-        a_hoz = acc['hozori']
-        a_maj = acc['majazi']
-        a_kha = acc['khalagh']
-        a_tol = acc['tolid']
-        f_cnt = acc['files_count']
-        m_found = acc['months_found']
+        res_b = calc_section_metrics_and_score(b_bro, acc['brother'], n_months, cfg)
+        res_s = calc_section_metrics_and_score(b_sis, acc['sister'], n_months, cfg)
 
-        missing_months = [s for s in subdirs if s not in m_found] if subdirs else []
+        sc_b = res_b['independent_score']
+        surp_b = res_b['surplus_pts']
+        sc_s = res_s['independent_score']
+        surp_s = res_s['surplus_pts']
 
-        # ۱. نرخ تحقق خام هر شاخص
-        r_hoz_raw = (a_hoz / t_hoz) if t_hoz > 0 else 0.0
-        r_maj_raw = (a_maj / t_maj) if t_maj > 0 else 0.0
-        r_kha_raw = (a_kha / t_kha) if t_kha > 0 else 0.0
-        r_tol_raw = (a_tol / t_tol) if t_tol > 0 else 0.0
+        def_b = max(0.0, round(50.0 - sc_b, 1))
+        def_s = max(0.0, round(50.0 - sc_s, 1))
 
-        pct_hoz_raw = r_hoz_raw * 100.0
-        pct_maj_raw = r_maj_raw * 100.0
-        pct_kha_raw = r_kha_raw * 100.0
-        pct_tol_raw = r_tol_raw * 100.0
+        transfer_b2s = 0.0
+        transfer_s2b = 0.0
+        spillover_status = "بدون سرشکن مازاد"
+        bro_origin = f"{sc_b:.1f} از ۵۰ (مستقل)"
+        sis_origin = f"{sc_s:.1f} از ۵۰ (مستقل)"
 
-        # ۲. بخش اول - سبد آموزش (مجموعاً ۶۰٪): ۳۶٪ حضوری (۶۰٪ از آموزش) + ۲۴٪ مجازی (۴۰٪ از آموزش) با جبران متقابل
-        raw_training_share = (WEIGHT_HOZORI * r_hoz_raw) + (WEIGHT_MAJAZI * r_maj_raw)
-        training_share = min(WEIGHT_TRAINING_POOL, raw_training_share)
-        surplus_training = max(0.0, raw_training_share - WEIGHT_TRAINING_POOL)
+        if surp_b > 0 and def_s > 0:
+            transfer_b2s = min(surp_b, def_s)
+            final_b = 50.0
+            final_s = round(sc_s + transfer_b2s, 1)
+            spillover_status = f"+{transfer_b2s:.1f} نمره مازاد از برادر به خواهر"
+            bro_origin = f"۵۰.۰ مستقل (+ {surp_b:.1f} مازاد اهداشده)"
+            sis_origin = f"{sc_s:.1f} مستقل + {transfer_b2s:.1f} نمره از مازاد برادر"
+        elif surp_s > 0 and def_b > 0:
+            transfer_s2b = min(surp_s, def_b)
+            final_s = 50.0
+            final_b = round(sc_b + transfer_s2b, 1)
+            spillover_status = f"+{transfer_s2b:.1f} نمره مازاد از خواهر به برادر"
+            sis_origin = f"۵۰.۰ مستقل (+ {surp_s:.1f} مازاد اهداشده)"
+            bro_origin = f"{sc_b:.1f} مستقل + {transfer_s2b:.1f} نمره از مازاد خواهر"
+        elif sc_b >= 50.0 and sc_s >= 50.0:
+            final_b = 50.0
+            final_s = 50.0
+            spillover_status = "هر دو بخش ۱۰۰٪ کامل (بدون نیاز به سرشکن)"
+            bro_origin = "۵۰.۰ کامل (مستقل)"
+            sis_origin = "۵۰.۰ کامل (مستقل)"
+        else:
+            final_b = sc_b
+            final_s = sc_s
+            spillover_status = "بدون مازاد قابل انتقال"
+            bro_origin = f"{sc_b:.1f} از ۵۰ (مستقل)"
+            sis_origin = f"{sc_s:.1f} از ۵۰ (مستقل)"
 
-        # ۳. بخش دوم - سواد رسانه خلاقانه (۱۵٪): بهره‌مندی از مازاد آموزش با سقف قطعی ۱۵٪
-        raw_khalagh_share = WEIGHT_KHALAGH * r_kha_raw
-        khalagh_share = min(WEIGHT_KHALAGH, raw_khalagh_share + surplus_training)
+        score_real = round(final_b + final_s, 1)
+        score_nasra = round(70.0 + (30.0 * (score_real / 100.0)), 1)
 
-        # ۴. بخش سوم - تولید محتوا و رسانه‌ای (۲۰٪): با سقف قطعی ۲۰٪
-        tolid_share = WEIGHT_TOLID * min(1.0, r_tol_raw)
-
-        # ۵. بخش چهارم - نمره گزارشات (۵ نمره از ۱۰۰): به نسبت ماه‌های تحویل‌شده به کل ماه‌های دوره
-        reports_ratio = min(1.0, f_cnt / n_months) if n_months > 0 else 0.0
-        reports_share = WEIGHT_REPORTS * reports_ratio
-
-        # مجموع تحقق موزون (۰ تا ۱.۰)
-        total_realization_ratio = training_share + khalagh_share + tolid_share + reports_share
-        total_realization_pct = round(total_realization_ratio * 100.0, 2)
-
-        # محاسبه نمرات در هر دو مقیاس
-        score_real = round(total_realization_ratio * 100.0, 1)
-        score_nasra = round(70.0 + (30.0 * total_realization_ratio), 1)
-
-        # نمره انتخابی کاربر
         if scale_mode == '0-100':
             final_score = score_real
             tier = get_tier_3_levels(score_real, '0-100')
@@ -1103,43 +1291,44 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
             final_score = score_nasra
             tier = get_tier_3_levels(score_nasra, '70-100')
 
+        all_months = sorted(list(set(acc['brother']['months_found'] + acc['sister']['months_found'])))
+        f_cnt = len(all_months)
+
         if f_cnt >= n_months:
-            status_desc = f"کامل ({len(m_found)} از {n_months} ماه)"
+            status_desc = f"کامل ({f_cnt} از {n_months} ماه)"
         elif f_cnt > 0:
-            matched_subdirs = [s for s in subdirs if s in m_found]
-            unmatched_subdirs = [s for s in subdirs if s not in m_found]
-            if matched_subdirs and unmatched_subdirs:
-                status_desc = f"کسری: {len(matched_subdirs)} از {n_months} ماه (عدم فعالیت در: {'، '.join(unmatched_subdirs)})"
-            else:
-                status_desc = f"کسری: تحویل {f_cnt} از {n_months} ماه"
+            status_desc = f"کسری: تحویل {f_cnt} از {n_months} ماه"
         else:
             status_desc = f"فاقد گزارش (عملکرد ۰ در کل {n_months} ماه)"
 
         results.append({
             'district': dn,
-            'branches': b_count,
-            'files_count': f_cnt,
-            'months_found': m_found,
-            'missing_months': missing_months,
-            'status_desc': status_desc,
-            'score': final_score,
+            'branches_bro': b_bro,
+            'branches_sis': b_sis,
+            'branches_total': b_tot,
+            'score_bro_ind': sc_b,
+            'surplus_bro': surp_b,
+            'score_sis_ind': sc_s,
+            'surplus_sis': surp_s,
+            'transfer_b2s': transfer_b2s,
+            'transfer_s2b': transfer_s2b,
+            'spillover_status': spillover_status,
+            'final_score_bro': final_b,
+            'final_score_sis': final_s,
             'score_real': score_real,
             'score_nasra': score_nasra,
+            'score': final_score,
             'tier': tier,
-            'total_realization_pct': total_realization_pct,
-            'training_share_pct': round(training_share * 100.0, 2),
-            'surplus_training_pct': round(surplus_training * 100.0, 2),
-            'khalagh_share_pct': round(khalagh_share * 100.0, 2),
-            'tolid_share_pct': round(tolid_share * 100.0, 2),
-            'reports_share_pct': round(reports_share * 100.0, 2),
-            't_hoz': t_hoz, 'a_hoz': a_hoz, 'pct_hoz_raw': pct_hoz_raw,
-            't_maj': t_maj, 'a_maj': a_maj, 'pct_maj_raw': pct_maj_raw,
-            't_kha': t_kha, 'a_kha': a_kha, 'pct_kha_raw': pct_kha_raw,
-            't_tol': t_tol, 'a_tol': a_tol, 'pct_tol_raw': pct_tol_raw
+            'bro_origin': bro_origin,
+            'sis_origin': sis_origin,
+            'status_desc': status_desc,
+            'res_bro': res_b,
+            'res_sis': res_s,
+            'months_found': all_months
         })
 
     active_threshold = 0.0 if scale_mode == '0-100' else 70.0
-    sorted_by_score = sorted(results, key=lambda x: (x['score'], x['total_realization_pct']), reverse=True)
+    sorted_by_score = sorted(results, key=lambda x: (x['score'], x['score_real']), reverse=True)
     rank_map = {}
     active_rank = 1
     for item in sorted_by_score:
@@ -1154,7 +1343,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
         item['rank'] = rank_map[item['district']]
 
     # ==========================================
-    # تولید فایل اکسل متمرکز سه شیته
+    # تولید فایل اکسل متمرکز جامع چهار شیته
     # ==========================================
     excel_filename = "نمرات_نهایی_نواحی.xlsx"
     script_dir = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.getcwd()
@@ -1162,8 +1351,9 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
 
     wb = openpyxl.Workbook()
 
-    font_title = Font(name='Calibri', size=14, bold=True, color='1E3A8A')
+    font_title = Font(name='Calibri', size=13, bold=True, color='1E3A8A')
     font_td = Font(name='Calibri', size=11, bold=False, color='0F172A')
+    font_bold = Font(name='Calibri', size=11, bold=True, color='0F172A')
     font_score = Font(name='Calibri', size=12, bold=True, color='047857')
     font_score_alt = Font(name='Calibri', size=11, bold=True, color='1E40AF')
     font_th = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
@@ -1172,12 +1362,15 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
 
     fill_copy_header = PatternFill(start_color='059669', end_color='059669', fill_type='solid')
     fill_compare_header = PatternFill(start_color='1F4E79', end_color='1F4E79', fill_type='solid')
+    fill_sub_header = PatternFill(start_color='334155', end_color='334155', fill_type='solid')
     fill_audit_header = PatternFill(start_color='374151', end_color='374151', fill_type='solid')
 
     fill_tier_ali = PatternFill(start_color='D1FAE5', end_color='D1FAE5', fill_type='solid')
     fill_tier_motevaset = PatternFill(start_color='FEF3C7', end_color='FEF3C7', fill_type='solid')
     fill_tier_zaeef = PatternFill(start_color='FEE2E2', end_color='FEE2E2', fill_type='solid')
     fill_score_col = PatternFill(start_color='ECFDF5', end_color='ECFDF5', fill_type='solid')
+    fill_bro_col = PatternFill(start_color='EFF6FF', end_color='EFF6FF', fill_type='solid')
+    fill_sis_col = PatternFill(start_color='FDF2F8', end_color='FDF2F8', fill_type='solid')
 
     border_thin = Border(
         left=Side(style='thin', color='CBD5E1'), right=Side(style='thin', color='CBD5E1'),
@@ -1217,20 +1410,26 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
     ws_raw.column_dimensions['B'].width = 22
 
     # ------------------------------------------
-    # شیت ۲: جدول مقایسه جامع دو مقیاس و جزئیات
+    # شیت ۲: کارنامه تجمیعی تفکیک برادر و خواهر
     # ------------------------------------------
-    ws_comp = wb.create_sheet(title="مقایسه دو مقیاس")
+    ws_comp = wb.create_sheet(title="کارنامه تجمیعی برادر و خواهر")
     ws_comp.views.sheetView[0].rightToLeft = True
 
-    ws_comp.merge_cells('A1:H1')
-    ws_comp['A1'] = f"جدول ارزیابی و مقایسه نمرات دوره {cfg['title']} در دو مقیاس واقعی (۰ تا ۱۰۰) و استاندارد نسرا (۷۰ تا ۱۰۰)"
+    ws_comp.merge_cells('A1:Q1')
+    ws_comp['A1'] = f"کارنامه جامع ارزیابی دوره {cfg['title']} با تفکیک برادر و خواهر (۵۰ نمره برادر + ۵۰ نمره خواهر = ۱۰۰ نمره کل)"
     ws_comp['A1'].font = font_title
     ws_comp['A1'].alignment = align_center
 
     headers_comp = [
-        ('ردیف', 8), ('نام ناحیه (شهرستان)', 24), ('نمره واقعی (۰ تا ۱۰۰)', 20),
-        ('نمره نسرا (۷۰ تا ۱۰۰)', 20), ('سطح کیفی', 16), ('رتبه استانی', 14),
-        ('درصد تحقق وزنی', 18), ('وضعیت و ماه‌های ثبت‌شده', 38)
+        ('ردیف', 7), ('نام ناحیه (شهرستان)', 22),
+        ('حوزه برادر', 11), ('حوزه خواهر', 11), ('مجموع حوزه', 11),
+        ('نمره مستقل برادر (از ۵۰)', 18), ('مازاد برادر', 12),
+        ('نمره مستقل خواهر (از ۵۰)', 18), ('مازاد خواهر', 12),
+        ('وضعیت سرشکن مازاد', 28),
+        ('نمره نهایی برادر (از ۵۰)', 18), ('نمره نهایی خواهر (از ۵۰)', 18),
+        ('نمره کل ناحیه (۰-۱۰۰)', 18), ('نمره نسرا (۷۰-۱۰۰)', 18),
+        ('سطح کیفی', 14), ('رتبه استانی', 12),
+        ('شفاف‌سازی منشأ نمره و توضیحات', 38)
     ]
 
     for c_idx, (h_title, w) in enumerate(headers_comp, start=1):
@@ -1245,47 +1444,152 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
         row_num = 3 + idx
         ws_comp.cell(row=row_num, column=1, value=idx).alignment = align_center
         ws_comp.cell(row=row_num, column=2, value=r['district']).alignment = align_right
-        ws_comp.cell(row=row_num, column=3, value=r['score_real']).alignment = align_center
-        ws_comp.cell(row=row_num, column=4, value=r['score_nasra']).alignment = align_center
-        ws_comp.cell(row=row_num, column=5, value=r['tier']).alignment = align_center
-        ws_comp.cell(row=row_num, column=6, value=r['rank']).alignment = align_center
-        ws_comp.cell(row=row_num, column=7, value=f"{r['total_realization_pct']:.1f}%").alignment = align_center
-        ws_comp.cell(row=row_num, column=8, value=r['status_desc']).alignment = align_right
+        ws_comp.cell(row=row_num, column=3, value=r['branches_bro']).alignment = align_center
+        ws_comp.cell(row=row_num, column=4, value=r['branches_sis']).alignment = align_center
+        ws_comp.cell(row=row_num, column=5, value=r['branches_total']).alignment = align_center
+        ws_comp.cell(row=row_num, column=6, value=r['score_bro_ind']).alignment = align_center
+        ws_comp.cell(row=row_num, column=7, value=r['surplus_bro']).alignment = align_center
+        ws_comp.cell(row=row_num, column=8, value=r['score_sis_ind']).alignment = align_center
+        ws_comp.cell(row=row_num, column=9, value=r['surplus_sis']).alignment = align_center
+        ws_comp.cell(row=row_num, column=10, value=r['spillover_status']).alignment = align_center
+        ws_comp.cell(row=row_num, column=11, value=r['final_score_bro']).alignment = align_center
+        ws_comp.cell(row=row_num, column=12, value=r['final_score_sis']).alignment = align_center
+        ws_comp.cell(row=row_num, column=13, value=r['score_real']).alignment = align_center
+        ws_comp.cell(row=row_num, column=14, value=r['score_nasra']).alignment = align_center
+        ws_comp.cell(row=row_num, column=15, value=r['tier']).alignment = align_center
+        ws_comp.cell(row=row_num, column=16, value=r['rank']).alignment = align_center
 
+        explanation = f"برادر: {r['bro_origin']} | خواهر: {r['sis_origin']}"
+        ws_comp.cell(row=row_num, column=17, value=explanation).alignment = align_right
+
+        # استایل‌دهی سلول‌ها
         ws_comp.cell(row=row_num, column=1).font = font_td
         ws_comp.cell(row=row_num, column=2).font = font_copy_dn
-        ws_comp.cell(row=row_num, column=3).font = font_copy_sc
-        ws_comp.cell(row=row_num, column=4).font = font_score_alt
-        ws_comp.cell(row=row_num, column=3).fill = fill_score_col
-
-        tier_cell = ws_comp.cell(row=row_num, column=5)
-        if r['tier'] == 'عالی': tier_cell.fill = fill_tier_ali
-        elif r['tier'] == 'متوسط': tier_cell.fill = fill_tier_motevaset
-        else: tier_cell.fill = fill_tier_zaeef
+        ws_comp.cell(row=row_num, column=3).font = font_td
+        ws_comp.cell(row=row_num, column=4).font = font_td
+        ws_comp.cell(row=row_num, column=5).font = font_td
 
         ws_comp.cell(row=row_num, column=6).font = font_td
         ws_comp.cell(row=row_num, column=7).font = font_td
         ws_comp.cell(row=row_num, column=8).font = font_td
+        ws_comp.cell(row=row_num, column=9).font = font_td
+        ws_comp.cell(row=row_num, column=10).font = font_bold
 
-        for c in range(1, 9):
+        ws_comp.cell(row=row_num, column=11).font = font_bold
+        ws_comp.cell(row=row_num, column=11).fill = fill_bro_col
+        ws_comp.cell(row=row_num, column=12).font = font_bold
+        ws_comp.cell(row=row_num, column=12).fill = fill_sis_col
+
+        ws_comp.cell(row=row_num, column=13).font = font_copy_sc
+        ws_comp.cell(row=row_num, column=13).fill = fill_score_col
+        ws_comp.cell(row=row_num, column=14).font = font_score_alt
+        ws_comp.cell(row=row_num, column=15).font = font_bold
+        ws_comp.cell(row=row_num, column=16).font = font_bold
+        ws_comp.cell(row=row_num, column=17).font = font_td
+
+        tier_cell = ws_comp.cell(row=row_num, column=15)
+        if r['tier'] == 'عالی': tier_cell.fill = fill_tier_ali
+        elif r['tier'] == 'متوسط': tier_cell.fill = fill_tier_motevaset
+        else: tier_cell.fill = fill_tier_zaeef
+
+        for c in range(1, 18):
             ws_comp.cell(row=row_num, column=c).border = border_thin
 
     # ------------------------------------------
-    # شیت ۳: گزارش پایش و ردگیری فایل‌های ورودی (Audit Trail)
+    # شیت ۳: شاخص‌های تفکیکی برادر و خواهر
+    # ------------------------------------------
+    ws_detail = wb.create_sheet(title="شاخص‌های تفکیکی برادر و خواهر")
+    ws_detail.views.sheetView[0].rightToLeft = True
+
+    ws_detail.merge_cells('A1:L1')
+    ws_detail['A1'] = "جزئیات تحقق شاخص‌های چهارگانه به تفکیک بخش برادر و خواهر در هر ناحیه"
+    ws_detail['A1'].font = font_title
+    ws_detail['A1'].alignment = align_center
+
+    headers_detail = [
+        ('ردیف', 7), ('نام ناحیه', 20), ('بخش', 12), ('حوزه', 8),
+        ('آموزش حضوری (عملکرد/هدف)', 22), ('آموزش مجازی (عملکرد/هدف)', 22),
+        ('سهم آموزش (از ۳۰)', 16),
+        ('سواد رسانه خلاقانه (عملکرد/هدف)', 24), ('سهم خلاقانه (از ۷.۵)', 16),
+        ('تولید محتوا (عملکرد/هدف)', 22), ('سهم تولیدات (از ۱۰)', 16),
+        ('نمره گزارشات (از ۲.۵)', 16), ('نمره مستقل بخش (از ۵۰)', 20)
+    ]
+
+    for c_idx, (h_title, w) in enumerate(headers_detail, start=1):
+        cell = ws_detail.cell(row=3, column=c_idx, value=h_title)
+        cell.font = font_th
+        cell.fill = fill_sub_header
+        cell.alignment = align_center
+        cell.border = border_thin
+        ws_detail.column_dimensions[get_column_letter(c_idx)].width = w
+
+    row_ptr = 4
+    for idx, r in enumerate(results, start=1):
+        rb = r['res_bro']
+        rs = r['res_sis']
+
+        # سطر برادر
+        ws_detail.cell(row=row_ptr, column=1, value=idx).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=2, value=r['district']).alignment = align_right
+        ws_detail.cell(row=row_ptr, column=3, value='برادران').alignment = align_center
+        ws_detail.cell(row=row_ptr, column=4, value=rb['branches']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=5, value=f"{rb['a_hoz']:,} / {rb['t_hoz']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=6, value=f"{rb['a_maj']:,} / {rb['t_maj']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=7, value=rb['training_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=8, value=f"{rb['a_kha']:,} / {rb['t_kha']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=9, value=rb['khalagh_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=10, value=f"{rb['a_tol']:,} / {rb['t_tol']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=11, value=rb['tolid_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=12, value=rb['reports_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=13, value=rb['independent_score']).alignment = align_center
+
+        for c in range(1, 14):
+            cell = ws_detail.cell(row=row_ptr, column=c)
+            cell.font = font_td
+            cell.border = border_thin
+            cell.fill = fill_bro_col
+        ws_detail.cell(row=row_ptr, column=13).font = font_bold
+        row_ptr += 1
+
+        # سطر خواهر
+        ws_detail.cell(row=row_ptr, column=1, value=idx).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=2, value=r['district']).alignment = align_right
+        ws_detail.cell(row=row_ptr, column=3, value='خواهران').alignment = align_center
+        ws_detail.cell(row=row_ptr, column=4, value=rs['branches']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=5, value=f"{rs['a_hoz']:,} / {rs['t_hoz']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=6, value=f"{rs['a_maj']:,} / {rs['t_maj']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=7, value=rs['training_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=8, value=f"{rs['a_kha']:,} / {rs['t_kha']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=9, value=rs['khalagh_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=10, value=f"{rs['a_tol']:,} / {rs['t_tol']:,}").alignment = align_center
+        ws_detail.cell(row=row_ptr, column=11, value=rs['tolid_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=12, value=rs['reports_pts']).alignment = align_center
+        ws_detail.cell(row=row_ptr, column=13, value=rs['independent_score']).alignment = align_center
+
+        for c in range(1, 14):
+            cell = ws_detail.cell(row=row_ptr, column=c)
+            cell.font = font_td
+            cell.border = border_thin
+            cell.fill = fill_sis_col
+        ws_detail.cell(row=row_ptr, column=13).font = font_bold
+        row_ptr += 1
+
+    # ------------------------------------------
+    # شیت ۴: گزارش پایش و ردگیری فایل‌های ورودی (Audit Trail)
     # ------------------------------------------
     ws_audit = wb.create_sheet(title="پایش فایل‌های ورودی")
     ws_audit.views.sheetView[0].rightToLeft = True
 
-    ws_audit.merge_cells('A1:L1')
-    ws_audit['A1'] = "گزارش وضعیت شناسایی، استخراج و پردازش تک‌تک فایل‌های اکسل در سیستم"
+    ws_audit.merge_cells('A1:M1')
+    ws_audit['A1'] = "گزارش وضعیت شناسایی، تفکیک جنسیتی و استخراج تک‌تک فایل‌های اکسل در سامانه"
     ws_audit['A1'].font = font_title
     ws_audit['A1'].alignment = align_center
 
     headers_audit = [
-        ('ردیف', 8), ('نام فایل', 30), ('پوشه / برچسب', 20), ('ماه منتسب', 14),
-        ('ناحیه شناسایی‌شده', 22), ('روش شناسایی', 22),
-        ('حضوری', 12), ('مجازی', 12), ('خلاقانه', 12), ('تولیدات', 12),
-        ('وضعیت', 12), ('پیام خطا / توضیحات', 30)
+        ('ردیف', 7), ('نام فایل', 28), ('پوشه / برچسب', 18), ('ماه منتسب', 12),
+        ('ناحیه شناسایی‌شده', 20), ('بخش منتسب', 24), ('روش شناسایی', 20),
+        ('حضوری', 11), ('مجازی', 11), ('خلاقانه', 11), ('تولیدات', 11),
+        ('وضعیت', 11), ('توضیحات / خطا', 28)
     ]
 
     for c_idx, (h_title, w) in enumerate(headers_audit, start=1):
@@ -1303,15 +1607,16 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
         ws_audit.cell(row=row_num, column=3, value=a['folder']).alignment = align_center
         ws_audit.cell(row=row_num, column=4, value=a['month'] or '-').alignment = align_center
         ws_audit.cell(row=row_num, column=5, value=a['district'] or '-').alignment = align_right
-        ws_audit.cell(row=row_num, column=6, value=a['reason'] or '-').alignment = align_center
-        ws_audit.cell(row=row_num, column=7, value=a['hoz']).alignment = align_center
-        ws_audit.cell(row=row_num, column=8, value=a['maj']).alignment = align_center
-        ws_audit.cell(row=row_num, column=9, value=a['kha']).alignment = align_center
-        ws_audit.cell(row=row_num, column=10, value=a['tol']).alignment = align_center
-        ws_audit.cell(row=row_num, column=11, value=a['status']).alignment = align_center
-        ws_audit.cell(row=row_num, column=12, value=a['error_msg']).alignment = align_right
+        ws_audit.cell(row=row_num, column=6, value=a['sector']).alignment = align_center
+        ws_audit.cell(row=row_num, column=7, value=a['reason'] or '-').alignment = align_center
+        ws_audit.cell(row=row_num, column=8, value=a['hoz']).alignment = align_center
+        ws_audit.cell(row=row_num, column=9, value=a['maj']).alignment = align_center
+        ws_audit.cell(row=row_num, column=10, value=a['kha']).alignment = align_center
+        ws_audit.cell(row=row_num, column=11, value=a['tol']).alignment = align_center
+        ws_audit.cell(row=row_num, column=12, value=a['status']).alignment = align_center
+        ws_audit.cell(row=row_num, column=13, value=a['error_msg']).alignment = align_right
 
-        status_cell = ws_audit.cell(row=row_num, column=11)
+        status_cell = ws_audit.cell(row=row_num, column=12)
         if a['status'] == 'موفق':
             status_cell.fill = fill_tier_ali
         elif a['status'] == 'اخطار':
@@ -1319,7 +1624,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
         else:
             status_cell.fill = fill_tier_zaeef
 
-        for c in range(1, 13):
+        for c in range(1, 14):
             ws_audit.cell(row=row_num, column=c).font = font_td
             ws_audit.cell(row=row_num, column=c).border = border_thin
 
@@ -1332,23 +1637,22 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
             pass
 
     # چاپ خروجی در ترمینال
-    safe_print("\n" + "=" * 105)
-    safe_print(f"📋 جدول نمرات دوره {cfg['title']} نواحی نسرا - {scale_label_fa}:")
-    safe_print("=" * 105)
-    safe_print(f"{'ردیف':^6} | {'نام ناحیه (شهرستان)':<20} | {score_header_fa:^18} | {'مقیاس دیگر':^14} | {'سطح کیفی':^10} | {'رتبه':^6} | {'تحقق کل':^10} | {'وضعیت ماه‌های ارسالی':<26}")
-    safe_print("-" * 105)
+    safe_print("\n" + "=" * 115)
+    safe_print(f"📋 جدول نمرات دوره {cfg['title']} نواحی نسرا (۵۰ نمره برادر + ۵۰ نمره خواهر = ۱۰۰ نمره کل) - {scale_label_fa}:")
+    safe_print("=" * 115)
+    safe_print(f"{'ردیف':^5} | {'نام ناحیه (شهرستان)':<18} | {score_header_fa:^16} | {'برادر (۵۰)':^11} | {'خواهر (۵۰)':^11} | {'وضعیت سرشکن مازاد':^28} | {'سطح کیفی':^9} | {'رتبه':^6}")
+    safe_print("-" * 115)
     for idx, r in enumerate(results, start=1):
-        other_sc = r['score_nasra'] if scale_mode == '0-100' else r['score_real']
-        other_lbl = f"{other_sc:.1f} (نسرا)" if scale_mode == '0-100' else f"{other_sc:.1f} (واقعی)"
-        safe_print(f"{idx:^6} | {r['district']:<20} | {r['score']:^18.1f} | {other_lbl:^14} | {r['tier']:^10} | {str(r['rank']):^6} | {r['total_realization_pct']:^8.1f}% | {r['status_desc']:<26}")
-    safe_print("=" * 105)
+        safe_print(f"{idx:^5} | {r['district']:<18} | {r['score']:^16.1f} | {r['final_score_bro']:^11.1f} | {r['final_score_sis']:^11.1f} | {r['spillover_status']:<28} | {r['tier']:^9} | {str(r['rank']):^6}")
+    safe_print("=" * 115)
 
     safe_print(f"\n🎉 فایل اکسل متمرکز با موفقیت تولید شد:")
     safe_print(f"   📄 «{out_path}»")
-    safe_print(f"\n💡 در شیت ۱ («فقط نام و نمره (ساده)»)، ستون‌های نام و نمره انتخابی ({score_header_fa}) آماده کپی مستقیم هستند.")
-    safe_print("💡 در شیت ۲، مقایسه همزمان هر دو مقیاس (واقعی ۰-۱۰۰ و نسرا ۷۰-۱۰۰) در کنار هم قرار دارد.")
-    safe_print("💡 در شیت ۳ («پایش فایل‌های ورودی»)، گزارش ردگیری و شناسایی تک‌تک فایل‌های اکسل در دسترس است.")
-    safe_print("=" * 105)
+    safe_print(f"\n💡 شیت ۱ («فقط نام و نمره (ساده)»): ستون‌های آماده کپی مستقیم برای سامانه مدیریت.")
+    safe_print("💡 شیت ۲ («کارنامه تجمیعی برادر و خواهر»): نمره ۵۰ خواهر و ۵۰ برادر، سرشکن مازاد و شفاف‌سازی منشأ نمره.")
+    safe_print("💡 شیت ۳ («شاخص‌های تفکیکی برادر و خواهر»): ریز عملکرد ۴ شاخص به تفکیک برادران و خواهران.")
+    safe_print("💡 شیت ۴ («پایش فایل‌های ورودی»): ردگیری فایل‌ها و تشخیص بخش (برادر / خواهر / مشترک).")
+    safe_print("=" * 115)
 
     if sys.platform == 'win32':
         try:
