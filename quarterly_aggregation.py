@@ -833,17 +833,23 @@ def generate_all_quarterly_images(master_excel="تهیه کارنامه ۳ ما�
         act_kha = a.get('khalagh', 0)
         act_tol = a.get('tolid', 0)
         
-        raw_training = (0.10 * (act_hoz / t_hoz)) + (0.30 * (act_maj / t_maj))
-        training_share = min(0.40, raw_training)
-        training_surplus = max(0.0, raw_training - 0.40)
+        # بخش اول: آموزش با وزن کلی ۶۰٪ (۳۶٪ حضوری + ۲۴٪ مجازی) با جبران متقابل
+        raw_training = (0.36 * (act_hoz / t_hoz)) + (0.24 * (act_maj / t_maj))
+        training_share = min(0.60, raw_training)
+        training_surplus = max(0.0, raw_training - 0.60)
         
-        raw_khalagh = 0.50 * (act_kha / t_kha)
-        khalagh_share = min(0.50, raw_khalagh + training_surplus)
+        # بخش دوم: سواد رسانه خلاقانه (۱۵٪) با سقف قطعی ۱۵٪ و پذیرش مازاد آموزش
+        raw_khalagh = 0.15 * (act_kha / t_kha)
+        khalagh_share = min(0.15, raw_khalagh + training_surplus)
         
+        # بخش سوم: تولید محتوا و رسانه‌ای (۲۰٪) با سقف قطعی ۲۰٪
         raw_tolid = act_tol / t_tol
-        tolid_share = 0.10 * min(1.0, raw_tolid)
+        tolid_share = 0.20 * min(1.0, raw_tolid)
         
-        total_realization_ratio = training_share + khalagh_share + tolid_share
+        # بخش چهارم: نمره گزارشات (۵٪)
+        reports_share = 0.05 * min(1.0, a.get('files_count', 0) / 3.0)
+        
+        total_realization_ratio = training_share + khalagh_share + tolid_share + reports_share
         sc_70_100 = round(70.0 + 30.0 * min(1.0, max(0.0, total_realization_ratio)), 1)
         
         a['overall_realization'] = round(total_realization_ratio * 100, 1)

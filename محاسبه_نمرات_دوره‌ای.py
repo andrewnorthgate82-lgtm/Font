@@ -57,55 +57,60 @@ if sys.platform == 'win32':
 # ==============================================================================
 
 # جدول تعداد حوزه‌ها / کانون‌های ۳۲ ناحیه استان اصفهان
+# جدول تعداد حوزه‌ها / کانون‌های ۳۲ ناحیه استان اصفهان (۲۲۹ حوزه تابعه)
 BRANCH_MAP = {
-    'آران و بیدگل': 2, 'اردستان': 1, 'امام حسین(ع)': 4, 'امام رضا(ع)': 3,
-    'امام صادق(ع)': 4, 'امام علی(ع)': 3, 'برخوار': 2, 'بویین و میاندشت': 1,
-    'تیران و کرون': 1, 'جرقویه': 1, 'چادگان': 1, 'خمینی شهر': 3,
-    'خوانسار': 1, 'خور و بیابانک': 1, 'درچه': 1, 'دهاقان': 1,
-    'سمیرم': 2, 'شاهین شهر': 3, 'شهرضا': 2, 'فریدن': 1,
-    'فریدون شهر': 1, 'فلاورجان': 3, 'کاشان': 4, 'کوهپایه': 1,
-    'گلپایگان': 2, 'لنجان': 3, 'مبارکه': 2, 'نایین': 1,
-    'نجف آباد': 4, 'نطنز': 1, 'ورزنه': 1, 'هرند': 1
+    'آران و بیدگل': 10, 'اردستان': 6, 'امام حسین(ع)': 5, 'امام رضا(ع)': 22,
+    'امام صادق(ع)': 22, 'امام علی(ع)': 6, 'برخوار': 5, 'بویین و میاندشت': 3,
+    'تیران و کرون': 6, 'جرقویه': 4, 'چادگان': 5, 'خمینی شهر': 9,
+    'خوانسار': 3, 'خور و بیابانک': 2, 'درچه': 4, 'دهاقان': 3,
+    'سمیرم': 7, 'شاهین شهر': 9, 'شهرضا': 8, 'فریدن': 4,
+    'فریدون شهر': 3, 'فلاورجان': 11, 'کاشان': 15, 'کوهپایه': 4,
+    'گلپایگان': 5, 'لنجان': 12, 'مبارکه': 8, 'نایین': 4,
+    'نجف آباد': 14, 'نطنز': 4, 'ورزنه': 2, 'هرند': 4
 }
 
 DISTRICTS = list(BRANCH_MAP.keys())
 
-# اوزان مصوب ارزیابی
-WEIGHT_HOZORI = 0.10         # ۱۰٪ آموزش حضوری
-WEIGHT_MAJAZI = 0.30         # ۳۰٪ آموزش مجازی
-WEIGHT_TRAINING_POOL = 0.40  # ۴۰٪ سقف سبد آموزش با سرریز مازاد
-WEIGHT_KHALAGH = 0.50        # ۵۰٪ اقدامات خلاقانه (سقف ۱۰۰٪ تحقق)
-WEIGHT_TOLID = 0.10          # ۱۰٪ تولیدات رسانه‌ای (سقف ۱۰۰٪ تحقق)
+# اوزان جدید مصوب ارزیابی:
+# بخش اول: آموزش با وزن کلی ۶۰٪ (شامل حضوری با وزن ۶۰ از آموزش = ۳۶٪ کل، و مجازی با وزن ۴۰ از آموزش = ۲۴٪ کل)
+# بخش دوم: سواد رسانه خلاقانه با وزن ۱۵٪
+# بخش سوم: تولید محتوا با وزن ۲۰٪
+# بخش چهارم: نمره گزارشات با وزن ۵ نمره از ۱۰۰ (۵٪)
+WEIGHT_TRAINING_POOL = 0.60  # ۶۰٪ سبد آموزش
+WEIGHT_HOZORI = 0.36         # ۳۶٪ حضوری (۶۰٪ از آموزش)
+WEIGHT_MAJAZI = 0.24         # ۲۴٪ مجازی (۴۰٪ از آموزش)
+WEIGHT_KHALAGH = 0.15        # ۱۵٪ اقدامات خلاقانه (سقف ۱۰۰٪ تحقق)
+WEIGHT_TOLID = 0.20          # ۲۰٪ تولیدات رسانه‌ای و محتوایی (سقف ۱۰۰٪ تحقق)
+WEIGHT_REPORTS = 0.05        # ۵٪ نمره گزارشات و نظم ارسال
 
-# ضرایب دوره‌های مختلف ارزیابی نسبت به حدانتظار یک ماهه
-# حدانتظار ماهانه: حضوری ۱۰۰ نفر، مجازی ۵۰۰ نفر، خلاقانه ۵۰۰ نفر، تولیدات ۵۰ مورد به ازای هر حوزه
+# ضرایب دوره‌های مختلف ارزیابی نسبت به حدانتظار ماهانه (۳۱ حضوری، ۲۱۷ مجازی، ۶۲ خلاقانه، ۳ تولیدات به ازای هر حوزه)
 PERIOD_CONFIGS = {
     2: {
         'months_count': 2,
         'title': '۲ ماهه',
         'title_en': '2-Month',
-        'hozori_mult': 200,
-        'majazi_mult': 1000,
-        'khalagh_mult': 1000,
-        'tolid_mult': 100
+        'hozori_mult': 62,     # 31 * 2
+        'majazi_mult': 434,    # 217 * 2
+        'khalagh_mult': 124,   # 62 * 2
+        'tolid_mult': 6        # 3 * 2
     },
     3: {
         'months_count': 3,
         'title': '۳ ماهه',
         'title_en': '3-Month',
-        'hozori_mult': 300,
-        'majazi_mult': 1500,
-        'khalagh_mult': 1500,
-        'tolid_mult': 150
+        'hozori_mult': 93,     # 31 * 3
+        'majazi_mult': 651,    # 217 * 3
+        'khalagh_mult': 186,   # 62 * 3
+        'tolid_mult': 9        # 3 * 3
     },
     6: {
         'months_count': 6,
         'title': '۶ ماهه',
         'title_en': '6-Month',
-        'hozori_mult': 600,
-        'majazi_mult': 3000,
-        'khalagh_mult': 3000,
-        'tolid_mult': 300
+        'hozori_mult': 186,    # 31 * 6
+        'majazi_mult': 1302,   # 217 * 6
+        'khalagh_mult': 372,   # 62 * 6
+        'tolid_mult': 18       # 3 * 6
     }
 }
 
@@ -944,7 +949,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
     safe_print(f"📌 دوره انتخابی: عملکرد {cfg['title']} ({cfg['title_en']})")
     safe_print(f"📊 مقیاس انتخابی نمره‌دهی: {scale_label_fa}")
     safe_print(f"🎯 حدانتظارها: ضریب {n_months} برابری اهداف ماهانه")
-    safe_print("⚖️ اوزان ارزیابی: ۱۰٪ حضوری | ۳۰٪ مجازی (سرشکن در سبد ۴۰٪ آموزش) | ۵۰٪ خلاقانه (سقف ۱۰۰٪) | ۱۰٪ تولیدات")
+    safe_print("⚖️ اوزان ارزیابی: ۶۰٪ آموزش (۳۶٪ حضوری + ۲۴٪ مجازی با سرشکن متقابل) | ۱۵٪ خلاقانه | ۲۰٪ تولید محتوا | ۵٪ گزارشات")
     safe_print("=" * 80)
 
     subdirs, all_files = scan_reports_directory('reports')
@@ -1066,20 +1071,24 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
         pct_kha_raw = r_kha_raw * 100.0
         pct_tol_raw = r_tol_raw * 100.0
 
-        # ۲. سبد آموزش (مجموعاً ۴۰٪): ۱۰٪ حضوری + ۳۰٪ مجازی با جبران متقابل
+        # ۲. بخش اول - سبد آموزش (مجموعاً ۶۰٪): ۳۶٪ حضوری (۶۰٪ از آموزش) + ۲۴٪ مجازی (۴۰٪ از آموزش) با جبران متقابل
         raw_training_share = (WEIGHT_HOZORI * r_hoz_raw) + (WEIGHT_MAJAZI * r_maj_raw)
         training_share = min(WEIGHT_TRAINING_POOL, raw_training_share)
         surplus_training = max(0.0, raw_training_share - WEIGHT_TRAINING_POOL)
 
-        # ۳. اقدامات خلاقانه (۵۰٪): بهره‌مندی از مازاد آموزش با سقف قطعی ۵۰٪
+        # ۳. بخش دوم - سواد رسانه خلاقانه (۱۵٪): بهره‌مندی از مازاد آموزش با سقف قطعی ۱۵٪
         raw_khalagh_share = WEIGHT_KHALAGH * r_kha_raw
         khalagh_share = min(WEIGHT_KHALAGH, raw_khalagh_share + surplus_training)
 
-        # ۴. تولیدات رسانه‌ای (۱۰٪): با سقف قطعی ۱۰٪
+        # ۴. بخش سوم - تولید محتوا و رسانه‌ای (۲۰٪): با سقف قطعی ۲۰٪
         tolid_share = WEIGHT_TOLID * min(1.0, r_tol_raw)
 
+        # ۵. بخش چهارم - نمره گزارشات (۵ نمره از ۱۰۰): به نسبت ماه‌های تحویل‌شده به کل ماه‌های دوره
+        reports_ratio = min(1.0, f_cnt / n_months) if n_months > 0 else 0.0
+        reports_share = WEIGHT_REPORTS * reports_ratio
+
         # مجموع تحقق موزون (۰ تا ۱.۰)
-        total_realization_ratio = training_share + khalagh_share + tolid_share
+        total_realization_ratio = training_share + khalagh_share + tolid_share + reports_share
         total_realization_pct = round(total_realization_ratio * 100.0, 2)
 
         # محاسبه نمرات در هر دو مقیاس
@@ -1122,6 +1131,7 @@ def run_period_evaluation(selected_months=None, selected_scale=None):
             'surplus_training_pct': round(surplus_training * 100.0, 2),
             'khalagh_share_pct': round(khalagh_share * 100.0, 2),
             'tolid_share_pct': round(tolid_share * 100.0, 2),
+            'reports_share_pct': round(reports_share * 100.0, 2),
             't_hoz': t_hoz, 'a_hoz': a_hoz, 'pct_hoz_raw': pct_hoz_raw,
             't_maj': t_maj, 'a_maj': a_maj, 'pct_maj_raw': pct_maj_raw,
             't_kha': t_kha, 'a_kha': a_kha, 'pct_kha_raw': pct_kha_raw,

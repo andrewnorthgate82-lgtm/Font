@@ -925,23 +925,27 @@ def generate_all_images_offline(master_excel="تهیه کارنامه نواحی
         r_kha = (a['khalagh'] / t['khalagh']) if t.get('khalagh', 0) > 0 else 0.0
         r_tol = (a['tolid'] / t['tolid']) if t.get('tolid', 0) > 0 else 0.0
         
-        # 1. Training (10% Hozori + 30% Majazi -> 40% max, surplus to creative)
-        raw_training = (0.10 * r_hoz) + (0.30 * r_maj)
-        training_share = min(0.40, raw_training)
-        surplus_training = max(0.0, raw_training - 0.40)
+        # 1. Training (60% total: 36% Hozori + 24% Majazi -> 60% pool, surplus to creative)
+        raw_training = (0.36 * r_hoz) + (0.24 * r_maj)
+        training_share = min(0.60, raw_training)
+        surplus_training = max(0.0, raw_training - 0.60)
         
-        # 2. Creative (50% max with surplus training added)
-        khalagh_share = min(0.50, (0.50 * r_kha) + surplus_training)
+        # 2. Creative (15% max with surplus training added)
+        khalagh_share = min(0.15, (0.15 * r_kha) + surplus_training)
         
-        # 3. Productions (10% max)
-        tolid_share = min(0.10, 0.10 * r_tol)
+        # 3. Productions / Content (20% max)
+        tolid_share = min(0.20, 0.20 * r_tol)
+
+        # 4. Monthly Report submission (5% max)
+        reports_share = 0.05 if dn in actuals and any(a[k] > 0 for k in ['hozori', 'majazi', 'khalagh', 'tolid']) else (0.05 if dn in actuals else 0.0)
         
-        total_realization = training_share + khalagh_share + tolid_share
+        total_realization = training_share + khalagh_share + tolid_share + reports_share
         final_score = round(70.0 + 30.0 * total_realization, 1)
         
         a['training_share'] = training_share
         a['khalagh_share'] = khalagh_share
         a['tolid_share'] = tolid_share
+        a['reports_share'] = reports_share
         a['total_realization'] = total_realization * 100.0
         a['final_score'] = final_score
         a['overall_score'] = final_score
