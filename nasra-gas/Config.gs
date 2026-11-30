@@ -33,7 +33,7 @@ var STATUS_EMOJI = { draft: '📝', pending: '⏳', approved: '✅', rejected: '
 // اسکیمای یازده برگه — هدرها ثابت‌اند؛ ترتیب ستون‌ها را در Sheet عوض نکنید.
 var SHEETS = {
   Settings: ['key', 'value', 'note'],
-  Cities: ['city_id', 'name', 'hashtag', 'is_active'],
+  Cities: ['city_id', 'name', 'hashtag', 'is_active', 'hoze_b', 'hoze_s'], // hoze_b/hoze_s: تعداد حوزه برادر/خواهر (کارنامه)
   Users: ['user_id', 'telegram_id', 'phone', 'full_name', 'city_id', 'role', 'status', 'reg_group_message_id', 'created_at', 'updated_at', 'position'],
   Whitelist: ['phone', 'full_name', 'city_name', 'city_id'],
   Admins: ['telegram_id', 'full_name', 'role', 'is_active', 'added_at'],

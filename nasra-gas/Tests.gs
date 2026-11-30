@@ -471,9 +471,11 @@ function runTests() {
   check('۲۳) دکمه‌های فاز ۴ (ماه/شهرستان/خواهر-برادر/نقش) حداکثر ۶۴ بایت + هر نوع کلاس یک برگه', function () {
     var datas = ['A:xm:5', 'A:xs:1405:12', 'A:xa:1405:12', 'A:xc:1405:12:3', 'A:xg:1405:12:32', 'A:xf:1405:12:32:s', 'A:xf:1405:12:32:a',
       'A:uq:99999', 'A:uQ:99999:4', 'A:uQ:99999:x', 'po:4', 'A:uf', 'A:un', 'A:uR:32', 'A:uP:32:4', 'A:uP:32:x', 'A:ux', 'A:uX:4', 'A:uX:a', 'rq:999999', 'A:rq:999999',
-      'A:sr', 'A:sa', 'A:sd:140508', 'A:se:14050701', 'A:sf:14050701:140508', 'A:sR:14050701:14050820', 'A:xf:14050701:14050820:32:s'];
+      'A:sr', 'A:sa', 'A:sd:140508', 'A:se:14050701', 'A:sf:14050701:140508', 'A:sR:14050701:14050820', 'A:xf:14050701:14050820:32:s',
+      'A:g', 'A:gq:2', 'A:gm:5', 'A:gr', 'A:gf:14050701:140508', 'A:gR:14050701:14050820', 'A:gc:r1405070114050820:3', 'A:gs:q14053:32', 'A:gk:m140508:32:a', 'A:gx:r1405070114050820:32:a'];
     function collect(kb) { kb.inline_keyboard.forEach(function (row) { row.forEach(function (b) { datas.push(b.callback_data); }); }); }
-    collect(excelMonthPickerKb_(0)); collect(excelMonthPickerKb_(5)); collect(spanMenuKb_());
+    collect(excelMonthPickerKb_(0)); collect(excelMonthPickerKb_(5)); collect(spanMenuKb_()); collect(spanMenuKb_('g'));
+    collect(cardMenuKb_()); collect(cardSeasonKb_(0)); collect(cardSeasonKb_(2)); collect(cardMonthKb_(5));
     collect(ikb_(spanMonthRows_('A:sf:14050701:', null))); collect(ikb_(spanDayRows_(1405, 1, 1, 'A:sR:14050101:')));
     collect(adminCitiesKb_('A:xg:1405:12:', 'A:xc:1405:12:', 0, [], null, {}));
     datas.forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64, 'طول ' + d); });
@@ -730,6 +732,48 @@ function runTests() {
       '{"span":{"from":14050715,"to":14050725}}|{"jy":1405,"jm":8}|null', 'آرگومان دکمه‌های اکسل: بازه یا ماه');
     var days = spanDayRows_(1405, 7, 10, 'A:sR:14050710:'), flat = [].concat.apply([], days);
     eq(flat.length + '|' + flat[0].callback_data + '|' + flat[flat.length - 1].text, '21|A:sR:14050710:14050710|30', 'روزهای مهر از ۱۰ تا ۳۰');
+  });
+
+  check('۳۳) کارنامه: حد انتظار (حوزه × ضریب × دوره)، اوزان ۱۸/۱۲/۷.۵/۱۰/۲.۵، سبد آموزش، سرشکن مازاد خواهر و برادر', function () {
+    eq(JSON.stringify(cardBranches_({ city_id: 29 })) + JSON.stringify(cardBranches_({ city_id: 29, hoze_b: '4', hoze_s: '' })), '{"b":8,"s":6}{"b":4,"s":6}', 'حوزه‌ها: نظام‌نامه یا برگه Cities');
+    var tot = { b: 0, s: 0 };
+    Object.keys(CARD_BRANCHES_SEED).forEach(function (k) { tot.b += CARD_BRANCHES_SEED[k][0]; tot.s += CARD_BRANCHES_SEED[k][1]; });
+    eq(tot.b + '/' + tot.s + '/' + Object.keys(CARD_BRANCHES_SEED).length, '128/100/32', 'جمع حوزه‌های استان ۱۲۸ برادر + ۱۰۰ خواهر');
+    eq(JSON.stringify(cardCoefs_()), '{"hoz":31,"maj":217,"kha":62,"tol":3}', 'ضرایب ماهانه');
+    var P = cardPeriod_('m140507');
+    eq(P.from + '|' + P.to + '|' + P.mult + '|' + P.periods.length, '14050621|14050720|1|1', 'دوره یک ماهه (۲۱ تا ۲۰)');
+    var Q = cardPeriod_('q14053');
+    eq(Q.from + '|' + Q.to + '|' + Q.mult + '|' + Q.periods.map(function (p) { return p.jm; }).join(','), '14050621|14050920|3|7,8,9', 'پاییز = مهر، آبان، آذر');
+    var R = cardPeriod_('r1405070114050730');
+    eq(R.mult + '|' + R.periods.map(function (p) { return p.jm; }).join(','), '1|7,8', 'بازه ۳۰ روزه = ۱ ماه؛ دو دوره ماهانه');
+    ok(!cardPeriod_('q15004') && !cardPeriod_('m140513') && !cardPeriod_('x') && !cardPeriod_('r1405073014050701'), 'دوره آینده/نامعتبر ← null');
+    var id = 0, reps = [];
+    function add(pos, type, ppl, n, month, day) {
+      for (var i = 0; i < (n || 1); i++) reps.push({ report_id: ++id, status: 'approved', city_id: 29, submitter_position: pos, class_type: '#' + type, participants: ppl,
+        event_year: 1405, event_month: month || 7, event_day: day || 10 });
+    }
+    var BR = 'فرمانده گردان برادر', SI = 'مسئول نسرا خواهر';
+    add(BR, 'حضوری', 200); add(BR, 'توانمندسازی', 48); add(BR, 'مجازی', 434); add(BR, 'خلاقانه', 496); add(BR, 'تولیدات', 0, 12);
+    add(SI, 'حضوری', 186); add(SI, 'مجازی', 2604); add(SI, 'خلاقانه', 186); add(SI, 'تولیدات', 0, 18);
+    reps.push({ report_id: 999, status: 'rejected', city_id: 29, submitter_position: BR, class_type: '#حضوری', participants: 5000, event_year: 1405, event_month: 7, event_day: 10 });
+    reps.push({ report_id: 998, status: 'approved', city_id: 28, submitter_position: BR, class_type: '#حضوری', participants: 5000, event_year: 1405, event_month: 7, event_day: 10 });
+    var c = cardResult_(reps, {}, P, { city_id: 29, name: 'نجف آباد' });
+    eq([c.b.t.hoz, c.b.t.maj, c.b.t.kha, c.b.t.tol, c.s.t.hoz, c.s.t.maj].join(','), '248,1736,496,24,186,1302', 'حد انتظار ۱ ماهه (۸ و ۶ حوزه)');
+    eq([c.b.a.hoz, c.b.a.maj, c.b.a.tol].join(','), '248,434,12', 'عملکرد: حضوری + توانمندسازی؛ تولید = تعداد گزارش؛ ردشده و ناحیه دیگر حساب نمی‌شوند');
+    eq([round1_(c.b.pHoz), round1_(c.b.pMaj), c.b.train, c.b.kha, c.b.tol, c.b.rep, c.b.indep, c.b.surplus].join(','), '18,3,21,7.5,5,2.5,36,0', 'برادر: ۱۸ + ۳ + ۷.۵ + ۵ + ۲.۵ = ۳۶');
+    eq([c.s.train, c.s.kha, round1_(c.s.spill), c.s.tol, c.s.raw, c.s.indep, c.s.surplus].join(','), '30,7.5,3.8,10,58.3,50,8.3', 'خواهر: سبد آموزش ۳۰ (مازاد به خلاقانه)، خام ۵۸.۳ ← مستقل ۵۰ + مازاد ۸.۳');
+    eq([c.s2b, c.b2s, c.b.final, c.s.final, c.total, c.tier, c.nasra, c.tierNasra].join(','), '8.3,0,44.3,50,94.3,عالی,98.3,عالی', 'سرشکن خواهر ← برادر، نمره کل و مقیاس نسرا');
+    ok(spillText_(c) === '8.3 نمره از مازاد فعالیت خواهر به برادر سرشکن شد', 'متن شفاف سرشکن: ' + spillText_(c));
+    var tb = cardText_(c, 'b', { scored: 2, avg: 4 }), ta = cardText_(c, 'a', null);
+    ok(tb.indexOf('⭐️ نمره نهایی برادر: 44.3 از 50') !== -1 && tb.indexOf('(36 + 8.3)') !== -1 && tb.indexOf('کیفیت گزارشات') !== -1 && tb.indexOf('248 از 248 نفر — 100٪ — 18 از 18') !== -1, 'متن کارنامه برادر:\n' + tb);
+    ok(ta.indexOf('⭐️ نمره کل ناحیه: 94.3 از 100 — سطح: عالی') !== -1 && ta.indexOf('مقیاس نسرا (۷۰ تا ۱۰۰): 98.3') !== -1 && ta.indexOf('👩 خواهران') !== -1, 'متن کارنامه تجمیعی');
+    var sh = cardSheets_(c, 'a'), last = sh[0].rows.filter(function (r) { return r[1] === 'نمره کل ناحیه (۰ تا ۱۰۰)'; })[0];
+    ok(last && last[5] === 94.3 && sh[1].rows.length === 37 && sh[0].title.indexOf('کارنامه تجمیعی ناحیه نجف آباد') === 0, 'اکسل: جدول کارنامه + ۳۷ گزارش محاسبه‌شده');
+    reps.push({ report_id: 1000, status: 'approved', city_id: 29, submitter_position: 'مسئول فضای مجازی', class_type: '#حضوری', participants: 140, event_year: 1405, event_month: 7, event_day: 12 });
+    var c2 = cardResult_(reps, {}, P, { city_id: 29, name: 'نجف آباد' });
+    eq(round1_(c2.b.a.hoz) + '|' + round1_(c2.s.a.hoz) + '|' + c2.act.shared, '328|246|1', 'گزارش مشترک به نسبت حوزه‌ها (۸ به ۶)');
+    var cq = cardResult_(reps, {}, Q, { city_id: 29, name: 'نجف آباد' });
+    eq(cq.b.t.hoz + '|' + cq.b.found + '/' + cq.b.n + '|' + round1_(cq.b.rep), '744|1/3|0.8', '۳ ماهه: حد انتظار ×۳؛ ارسال منظم ۱ از ۳ دوره');
   });
 
   if (failed.length) {

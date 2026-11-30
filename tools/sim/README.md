@@ -12,3 +12,4 @@
     node tools/sim/load_order.js       # ترتیب بارگذاری فایل‌ها (باید 0 باشد)
     node tools/sim/scenario_pending.js # یادآوری گزارش‌های در انتظار: لینک / ارسال دوباره
     node tools/sim/scenario_span.js    # آمار و اکسل بازه دلخواه: گزینه آماده / تقویم / تایپ دو تاریخ
+    node tools/sim/scenario_card.js    # صدور کارنامه: ۳ ماهه / بازه دلخواه / ماه ← ناحیه ← خواهر/برادر/تجمیعی

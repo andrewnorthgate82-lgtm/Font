@@ -5,6 +5,7 @@
 // فاز ۳ (همراه Automation.gs): پیام همگانی و «بکاپ و کارهای خودکار» (فقط سوپرادمین) + فایل اکسل ماهانه (همه ادمین‌ها).
 // فاز ۴: آمار و اکسل بر اساس دوره ۲۱ تا ۲۰؛ اکسل پنج‌برگه‌ای برای یک شهرستان (خواهر/برادر/تجمیعی) یا همه؛ تعیین نقش کاربر.
 // آمار و اکسل «بازه دلخواه» (از تاریخ … تا تاریخ …): دکمه 🗓 بازه دلخواه در آمار ماهانه و در انتخاب ماه فایل اکسل.
+// 📑 صدور کارنامه (آمار ماهانه ← صدور کارنامه): ۳ ماهه / بازه دلخواه / یک ماه ← ناحیه ← خواهر / برادر / تجمیعی (فرمول‌ها در Automation.gs).
 // همه کال‌بک‌های پنل با «A:» شروع می‌شوند (کوتاه‌تر از ۶۴ بایت). حالت‌های ورود متن با «adm:» در Sessions.
 
 var ADM_PER_PAGE = 8;
@@ -238,7 +239,8 @@ function handleAdminCb_(cb, s, data) {
 
   // آمار + فایل اکسل ماه
   if (p === 's') { tgAnswerCb_(cb.id); showMonthStats_(chatId, num_(a), num_(b), mid); return; }
-  if (/^(sr|sa|sd|se|sf|sR)$/.test(p)) { handleSpanCb_(cb, s, p, a, b, chatId, tg, mid); return; }
+  if (/^(sr|sa|sd|se|sf|sR|gr|ga|gd|ge|gf|gR)$/.test(p)) { handleSpanCb_(cb, s, p, a, b, chatId, tg, mid); return; }
+  if (/^(g|gq|gm|gc|gs|gk|gx)$/.test(p)) { handleCardCb_(cb, p, parts, chatId, mid); return; }
   if (/^(sx|xm|xs|xc|xg|xa|xf)$/.test(p)) { handleExcelCb_(cb, parts, chatId, mid); return; }
 
   // فاز ۳: پیام همگانی و بکاپ/خودکارها (فقط سوپرادمین)
@@ -388,13 +390,14 @@ function handleAdminText_(msg, s) {
     return;
   }
   if (st === 'adm:span') {
-    var sp = parseSpanInput_(text);
-    if (!sp) {
-      tgSend_(chatId, '⚠️ تاریخ‌ها را نفهمیدم. مثل این بنویسید:\n1405/07/01 تا 1405/07/30\n(سال چهاررقمی، ماه و روز درست)', ikb_([[btn_('🗓 بازه دلخواه', 'A:sr'), btn_('🏠 پنل اصلی', 'A:m')]]));
+    var sp = parseSpanInput_(text), cardMode = d.mode === 'g', P = sp && cardMode ? cardPeriod_('r' + sp.from + sp.to) : null;
+    if (!sp || (cardMode && !P)) {
+      tgSend_(chatId, '⚠️ تاریخ‌ها را نفهمیدم' + (sp ? ' (بازه هنوز شروع نشده است)' : '') + '. مثل این بنویسید:\n1405/07/01 تا 1405/07/30\n(سال چهاررقمی، ماه و روز درست)',
+        ikb_([[btn_('🗓 بازه دلخواه', cardMode ? 'A:gr' : 'A:sr'), btn_('🏠 پنل اصلی', 'A:m')]]));
       return; // حالت می‌ماند تا دوباره بنویسد
     }
     clearSession_(chatId, tg);
-    showSpanStats_(chatId, sp, 0);
+    if (cardMode) showCardCities_(chatId, P, 0, 0); else showSpanStats_(chatId, sp, 0);
     return;
   }
   if (st === 'adm:findUser') {
@@ -706,7 +709,7 @@ function showMonthStats_(chatId, jy, jm, mid) {
   var text = monthStatsText_(readTable_('Reports'), jy, jm);
   var pv = prevJalaliMonth_(jy, jm), nx = nextJalaliMonth_(jy, jm), nav = [btn_('⬅️ ' + JALALI_MONTHS[pv.jm - 1], 'A:s:' + pv.jy + ':' + pv.jm)];
   if (nx.jy < t.jy || (nx.jy === t.jy && nx.jm <= t.jm)) nav.push(btn_(JALALI_MONTHS[nx.jm - 1] + ' ➡️', 'A:s:' + nx.jy + ':' + nx.jm));
-  panelOut_(chatId, mid, text, ikb_([nav, [btn_('🗓 بازه دلخواه', 'A:sr'), btn_('📥 فایل اکسل', 'A:xm:0')], homeRow_()]));
+  panelOut_(chatId, mid, text, ikb_([nav, [btn_('🗓 بازه دلخواه', 'A:sr'), btn_('📥 فایل اکسل', 'A:xm:0')], [btn_('📑 صدور کارنامه', 'A:g')], homeRow_()]));
 }
 
 // ---------- آمار بازه دلخواه ----------
@@ -718,19 +721,21 @@ function showSpanStats_(chatId, sp, mid) {
   panelOut_(chatId, mid, monthStatsText_(readTable_('Reports'), sp), ikb_([[btn_('📥 فایل اکسل این بازه', 'A:xs:' + ft)],
     [btn_('🗓 بازه دیگر', 'A:sr'), btn_('📊 آمار ماهانه', 'A:s:' + cur.jy + ':' + cur.jm)], homeRow_()]));
 }
-function spanMenuText_() {
-  return '🗓 آمار بازه دلخواه\nآمار و فایل اکسل برای هر بازه‌ای که بخواهید (بر اساس تاریخ برگزاری برنامه‌ها؛ روز اول و آخر هم حساب می‌شوند).\n\n' +
+// mode: 's' = آمار بازه دلخواه ، 'g' = کارنامه بازه دلخواه (همان تقویم، دکمه‌ها با A:g… و مقصد آخر: انتخاب ناحیه)
+function spanMenuText_(mode) {
+  return (mode === 'g' ? '📑 کارنامه — بازه دلخواه\nحد انتظار به نسبت روزها حساب می‌شود (حد انتظار ماهانه × روزهای بازه ÷ ۳۰).' :
+    '🗓 آمار بازه دلخواه\nآمار و فایل اکسل برای هر بازه‌ای که بخواهید') + ' (بر اساس تاریخ برگزاری برنامه‌ها؛ روز اول و آخر هم حساب می‌شوند).\n\n' +
     '• یکی از گزینه‌های آماده را بزنید،\n• یا «📅 انتخاب از تقویم»،\n• یا دو تاریخ را همین‌جا بنویسید و بفرستید؛ مثلاً:\n1405/07/01 تا 1405/07/30\n(فقط یک تاریخ = از آن روز تا امروز)';
 }
-function spanMenuKb_() {
+function spanMenuKb_(mode) {
+  mode = mode === 'g' ? 'g' : 's';
   var t = todayKey_(), cur = currentPeriod_(), p2 = prevJalaliMonth_(cur.jy, cur.jm), p3 = prevJalaliMonth_(p2.jy, p2.jm), r3 = periodRange_(p3.jy, p3.jm);
-  var from3 = parseJalaliInput_(r3.from), yStart = dateKey_(keyToJalali_(t).jy, 1, 1);
-  return ikb_([
-    [btn_('📆 ۷ روز اخیر', 'A:sR:' + offsetKey_(-6) + ':' + t), btn_('📆 ۳۰ روز اخیر', 'A:sR:' + offsetKey_(-29) + ':' + t)],
-    [btn_('🗓 سه دوره اخیر (' + JALALI_MONTHS[p3.jm - 1] + ' تا ' + JALALI_MONTHS[cur.jm - 1] + ')', 'A:sR:' + dateKey_(from3.jy, from3.jm, from3.jd) + ':' + t)],
-    [btn_('🗓 از اول سال ' + keyToJalali_(t).jy + ' تا امروز', 'A:sR:' + yStart + ':' + t)],
-    [btn_('📅 انتخاب از تقویم', 'A:sa')],
-    [btn_('↩️ آمار ماهانه', 'A:s:' + cur.jy + ':' + cur.jm), btn_('🏠 پنل اصلی', 'A:m')]]);
+  var from3 = parseJalaliInput_(r3.from), yStart = dateKey_(keyToJalali_(t).jy, 1, 1), R = 'A:' + mode + 'R:';
+  var rows = [[btn_('📆 ۷ روز اخیر', R + offsetKey_(-6) + ':' + t), btn_('📆 ۳۰ روز اخیر', R + offsetKey_(-29) + ':' + t)]];
+  if (mode === 's') rows.push([btn_('🗓 سه دوره اخیر (' + JALALI_MONTHS[p3.jm - 1] + ' تا ' + JALALI_MONTHS[cur.jm - 1] + ')', R + dateKey_(from3.jy, from3.jm, from3.jd) + ':' + t)]);
+  rows.push([btn_('🗓 از اول سال ' + keyToJalali_(t).jy + ' تا امروز', R + yStart + ':' + t)], [btn_('📅 انتخاب از تقویم', 'A:' + mode + 'a')],
+    mode === 'g' ? [btn_('↩️ صدور کارنامه', 'A:g'), btn_('🏠 پنل اصلی', 'A:m')] : [btn_('↩️ آمار ماهانه', 'A:s:' + cur.jy + ':' + cur.jm), btn_('🏠 پنل اصلی', 'A:m')]);
+  return ikb_(rows);
 }
 // «140508» ← {jy,jm} اگر معتبر و آینده نباشد
 function spanMonthArg_(v) {
@@ -763,54 +768,145 @@ function spanDayRows_(jy, jm, minD, prefix) {
   return rows;
 }
 function handleSpanCb_(cb, s, p, a, b, chatId, tg, mid) {
+  var mode = p.charAt(0), q = p.charAt(1), A = 'A:' + mode; // A:s… آمار ، A:g… کارنامه
+  var back = mode === 'g' ? 'A:gr' : 'A:sr';
   var bad = function () { tgAnswerCb_(cb.id, 'تاریخ نامعتبر است؛ دوباره از «🗓 بازه دلخواه» انتخاب کنید.', true); };
-  if (p === 'sr') {
-    s.state = 'adm:span'; s.data = {}; saveSession_(chatId, tg, s); // تایپ دو تاریخ هم پذیرفته می‌شود
+  if (q === 'r') {
+    s.state = 'adm:span'; s.data = { mode: mode }; saveSession_(chatId, tg, s); // تایپ دو تاریخ هم پذیرفته می‌شود
     tgAnswerCb_(cb.id);
-    panelOut_(chatId, mid, spanMenuText_(), spanMenuKb_());
+    panelOut_(chatId, mid, spanMenuText_(mode), spanMenuKb_(mode));
     return;
   }
-  if (p === 'sa') {
+  if (q === 'a') {
     tgAnswerCb_(cb.id);
-    var ra = spanMonthRows_('A:sd:', null);
-    ra.push([btn_('↩️ بازگشت', 'A:sr'), btn_('🏠 پنل اصلی', 'A:m')]);
+    var ra = spanMonthRows_(A + 'd:', null);
+    ra.push([btn_('↩️ بازگشت', back), btn_('🏠 پنل اصلی', 'A:m')]);
     panelOut_(chatId, mid, '📅 شروع بازه — ماه را انتخاب کنید:', ikb_(ra));
     return;
   }
-  if (p === 'sd') {
+  if (q === 'd') {
     var ms = spanMonthArg_(a);
     if (!ms) { bad(); return; }
     tgAnswerCb_(cb.id);
-    var rd = spanDayRows_(ms.jy, ms.jm, 1, 'A:se:');
-    rd.push([btn_('↩️ ماه دیگر', 'A:sa'), btn_('🏠 پنل اصلی', 'A:m')]);
+    var rd = spanDayRows_(ms.jy, ms.jm, 1, A + 'e:');
+    rd.push([btn_('↩️ ماه دیگر', A + 'a'), btn_('🏠 پنل اصلی', 'A:m')]);
     panelOut_(chatId, mid, '📅 شروع بازه — ' + JALALI_MONTHS[ms.jm - 1] + ' ' + ms.jy + '\nروز را انتخاب کنید:', ikb_(rd));
     return;
   }
-  if (p === 'se') {
+  if (q === 'e') {
     var f = validDateKey_(a), fj = keyToJalali_(f), tk = todayKey_();
     if (!f || f > tk) { bad(); return; }
     tgAnswerCb_(cb.id);
-    var re = [[btn_('✅ تا امروز (' + keyText_(tk) + ')', 'A:sR:' + f + ':' + tk)], [btn_('✅ فقط همین یک روز', 'A:sR:' + f + ':' + f)]]
-      .concat(spanMonthRows_('A:sf:' + f + ':', fj));
-    re.push([btn_('↩️ تغییر شروع', 'A:sd:' + (fj.jy * 100 + fj.jm)), btn_('🏠 پنل اصلی', 'A:m')]);
+    var re = [[btn_('✅ تا امروز (' + keyText_(tk) + ')', A + 'R:' + f + ':' + tk)], [btn_('✅ فقط همین یک روز', A + 'R:' + f + ':' + f)]]
+      .concat(spanMonthRows_(A + 'f:' + f + ':', fj));
+    re.push([btn_('↩️ تغییر شروع', A + 'd:' + (fj.jy * 100 + fj.jm)), btn_('🏠 پنل اصلی', 'A:m')]);
     panelOut_(chatId, mid, '✅ شروع بازه: ' + keyText_(f) + '\n📅 پایان بازه — ماه را انتخاب کنید:', ikb_(re));
     return;
   }
-  if (p === 'sf') {
+  if (q === 'f') {
     var f2 = validDateKey_(a), f2j = keyToJalali_(f2), me = spanMonthArg_(b);
     if (!f2 || !me || me.jy * 100 + me.jm < f2j.jy * 100 + f2j.jm) { bad(); return; }
     tgAnswerCb_(cb.id);
     var same = me.jy === f2j.jy && me.jm === f2j.jm;
-    var rf = spanDayRows_(me.jy, me.jm, same ? f2j.jd : 1, 'A:sR:' + f2 + ':');
-    rf.push([btn_('↩️ ماه دیگر', 'A:se:' + f2), btn_('🏠 پنل اصلی', 'A:m')]);
+    var rf = spanDayRows_(me.jy, me.jm, same ? f2j.jd : 1, A + 'R:' + f2 + ':');
+    rf.push([btn_('↩️ ماه دیگر', A + 'e:' + f2), btn_('🏠 پنل اصلی', 'A:m')]);
     panelOut_(chatId, mid, '✅ شروع بازه: ' + keyText_(f2) + '\n📅 پایان بازه — ' + JALALI_MONTHS[me.jm - 1] + ' ' + me.jy + '\nروز را انتخاب کنید:', ikb_(rf));
     return;
   }
-  if (p === 'sR') {
-    var sp = makeSpan_(a, b);
-    if (!sp) { bad(); return; }
+  if (q === 'R') {
+    var sp = makeSpan_(a, b), P = sp && mode === 'g' ? cardPeriod_('r' + sp.from + sp.to) : null;
+    if (!sp || (mode === 'g' && !P)) { bad(); return; }
     tgAnswerCb_(cb.id);
-    showSpanStats_(chatId, sp, mid);
+    if (mode === 'g') showCardCities_(chatId, P, 0, mid); else showSpanStats_(chatId, sp, mid);
+    return;
+  }
+  tgAnswerCb_(cb.id);
+}
+
+// ---------- 📑 صدور کارنامه (آمار ماهانه ← صدور کارنامه) ----------
+// g منو ← gq فصل‌ها (۳ ماهه) / gr… بازه دلخواه / gm ماه‌ها ← gc ناحیه ← gs خواهر/برادر/تجمیعی ← gk کارنامه ← gx فایل اکسل
+// کد دوره داخل دکمه‌هاست (Automation.gs ← cardPeriod_)؛ طولانی‌ترین: A:gx:r1405070114050730:32:a (۲۷ بایت)
+function cardMenuKb_() {
+  var cur = currentPeriod_();
+  return ikb_([[btn_('📅 ۳ ماهه (فصلی)', 'A:gq:0')], [btn_('🗓 بازه دلخواه', 'A:gr')], [btn_('🗓 انتخاب ماه', 'A:gm:0')],
+    [btn_('↩️ آمار ماهانه', 'A:s:' + cur.jy + ':' + cur.jm), btn_('🏠 پنل اصلی', 'A:m')]]);
+}
+// فصل = سه دوره ماهانه پشت سر هم (بهار = فروردین، اردیبهشت، خرداد — از ۲۱ اسفند تا ۲۰ خرداد)
+function cardSeasonKb_(page) {
+  var cur = currentPeriod_(), y = cur.jy, q = Math.ceil(cur.jm / 3), rows = [], row = [], i;
+  page = Math.max(0, Math.min(num_(page), 2));
+  for (i = 0; i < page * 8; i++) { if (--q < 1) { q = 4; y--; } }
+  for (i = 0; i < 8; i++) {
+    row.push(btn_(SEASONS_FA[q - 1] + ' ' + y + (y === cur.jy && q === Math.ceil(cur.jm / 3) ? ' (جاری)' : ''), 'A:gc:q' + y + q + ':0'));
+    if (row.length === 2) { rows.push(row); row = []; }
+    if (--q < 1) { q = 4; y--; }
+  }
+  var nav = [];
+  if (page < 2) nav.push(btn_('⬅️ فصل‌های قدیمی‌تر', 'A:gq:' + (page + 1)));
+  if (page > 0) nav.push(btn_('فصل‌های جدیدتر ➡️', 'A:gq:' + (page - 1)));
+  if (nav.length) rows.push(nav);
+  rows.push([btn_('↩️ صدور کارنامه', 'A:g'), btn_('🏠 پنل اصلی', 'A:m')]);
+  return ikb_(rows);
+}
+function cardMonthKb_(page) {
+  var cur = currentPeriod_(), y = cur.jy, m = cur.jm, i, pv, rows = [], row = [];
+  page = Math.max(0, Math.min(num_(page), 5));
+  for (i = 0; i < page * 12; i++) { pv = prevJalaliMonth_(y, m); y = pv.jy; m = pv.jm; }
+  for (i = 0; i < 12; i++) {
+    row.push(btn_(periodName_(y, m), 'A:gc:m' + y + pad2_(m) + ':0'));
+    if (row.length === 3) { rows.push(row); row = []; }
+    pv = prevJalaliMonth_(y, m); y = pv.jy; m = pv.jm;
+  }
+  var nav = [];
+  if (page < 5) nav.push(btn_('⬅️ ماه‌های قدیمی‌تر', 'A:gm:' + (page + 1)));
+  if (page > 0) nav.push(btn_('ماه‌های جدیدتر ➡️', 'A:gm:' + (page - 1)));
+  if (nav.length) rows.push(nav);
+  rows.push([btn_('↩️ صدور کارنامه', 'A:g'), btn_('🏠 پنل اصلی', 'A:m')]);
+  return ikb_(rows);
+}
+function showCardCities_(chatId, P, page, mid) {
+  var counts = {};
+  readTable_('Reports').forEach(function (r) { if (r.status === 'approved' && inPeriod_(r, P.sel, P.jm)) counts[num_(r.city_id)] = (counts[num_(r.city_id)] || 0) + 1; });
+  panelOut_(chatId, mid, '📑 کارنامه — ' + P.title + '\n📅 برنامه‌های ' + P.range + (P.ongoing ? '\n⏳ این دوره هنوز تمام نشده است.' : '') +
+    '\n\nناحیه را انتخاب کنید:\n(عدد داخل پرانتز = گزارش‌های تاییدشده این دوره)',
+    adminCitiesKb_('A:gs:' + P.code + ':', 'A:gc:' + P.code + ':', page, [[btn_('↩️ دوره دیگر', 'A:g'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 100));
+}
+function handleCardCb_(cb, p, parts, chatId, mid) {
+  if (p === 'g') {
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '📑 صدور کارنامه\nبر اساس نظام‌نامه معیارهای ارزیابی و حدانتظارها (۵۰ نمره برادر + ۵۰ نمره خواهر، با سرشکن مازاد).\n\nدوره ارزیابی را انتخاب کنید:', cardMenuKb_());
+    return;
+  }
+  if (p === 'gq') { tgAnswerCb_(cb.id); panelOut_(chatId, mid, '📅 کارنامه ۳ ماهه — کدام فصل؟\n(هر فصل = سه دوره ماهانه؛ مثلاً پاییز = گزارش مهر، آبان و آذر، یعنی برنامه‌های ۲۱ شهریور تا ۲۰ آذر)', cardSeasonKb_(parts[2])); return; }
+  if (p === 'gm') { tgAnswerCb_(cb.id); panelOut_(chatId, mid, '🗓 کارنامه ۱ ماهه — کدام ماه؟\n(گزارش هر ماه = برنامه‌های ۲۱ ماه قبل تا ۲۰ همان ماه)', cardMonthKb_(parts[2])); return; }
+  var P = cardPeriod_(parts[2]);
+  if (!P) { tgAnswerCb_(cb.id, 'دوره نامعتبر است (یا هنوز شروع نشده)؛ دوباره از «📑 صدور کارنامه» انتخاب کنید.', true); return; }
+  if (p === 'gc') { tgAnswerCb_(cb.id); showCardCities_(chatId, P, num_(parts[3]), mid); return; }
+  var city = getCityById_(num_(parts[3]));
+  if (!city) { tgAnswerCb_(cb.id, 'ناحیه پیدا نشد.', true); return; }
+  var pc = P.code + ':' + city.city_id;
+  if (p === 'gs') {
+    tgAnswerCb_(cb.id);
+    var c0 = cardResult_(readTable_('Reports'), positionsByTg_(readTable_('Users')), P, city);
+    panelOut_(chatId, mid, '📑 کارنامه ناحیه ' + city.name + '\n🗓 ' + P.title + '\n📅 برنامه‌های ' + P.range +
+      '\n🏠 حوزه‌ها: برادر ' + c0.br.b + '، خواهر ' + c0.br.s + '\n\n👨 برادر: ' + cardNum_(c0.b.final) + ' از 50 — 👩 خواهر: ' + cardNum_(c0.s.final) + ' از 50\n⭐️ نمره کل: ' + cardNum_(c0.total) + ' از 100 (' + c0.tier + ')\n\nکدام کارنامه؟',
+      ikb_([[btn_('👩 خواهر', 'A:gk:' + pc + ':s'), btn_('👨 برادر', 'A:gk:' + pc + ':b'), btn_('👥 تجمیعی', 'A:gk:' + pc + ':a')],
+        [btn_('↩️ ناحیه دیگر', 'A:gc:' + P.code + ':0'), btn_('🏠 پنل اصلی', 'A:m')]]));
+    return;
+  }
+  var side = parts[4];
+  if (!/^[bsa]$/.test(String(side))) { tgAnswerCb_(cb.id, 'بخش نامعتبر است.', true); return; }
+  if (p === 'gk') {
+    tgAnswerCb_(cb.id);
+    var reps = readTable_('Reports'), pos = positionsByTg_(readTable_('Users')), c = cardResult_(reps, pos, P, city);
+    var others = ['s', 'b', 'a'].filter(function (x) { return x !== side; }).map(function (x) { return btn_((x === 's' ? '👩 ' : x === 'b' ? '👨 ' : '👥 ') + CARD_SIDE_FA[x], 'A:gk:' + pc + ':' + x); });
+    panelOut_(chatId, mid, cut_(cardText_(c, side, sideQuality_(reps, pos, P.sel, P.jm, city.city_id, side)), 4000),
+      ikb_([[btn_('📥 فایل اکسل این کارنامه', 'A:gx:' + pc + ':' + side)], others, [btn_('↩️ ناحیه دیگر', 'A:gc:' + P.code + ':0'), btn_('🏠 پنل اصلی', 'A:m')]]));
+    return;
+  }
+  if (p === 'gx') {
+    tgAnswerCb_(cb.id, 'در حال ساخت فایل…');
+    if (!sendCardExcel_(chatId, P, city, side)) tgSend_(chatId, '⚠️ ارسال فایل ناموفق بود؛ چند دقیقه دیگر دوباره امتحان کنید.');
     return;
   }
   tgAnswerCb_(cb.id);

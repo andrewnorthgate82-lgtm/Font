@@ -2,7 +2,7 @@
 
 var HEADER_NOTES = {
   Settings: { key: 'نام تنظیم — دست نزنید', value: 'مقدار تنظیم (کد راه‌اندازی و آیدی گروه/کانال این‌جاست)', note: 'توضیح — اگر ردیف debug با مقدار 1 بسازید، لاگ‌های info هم در Logs نوشته می‌شوند' },
-  Cities: { city_id: 'شماره شهرستان — دست نزنید', name: 'نام نمایشی شهرستان', hashtag: 'هشتگ کانال؛ با # شروع شود، بدون فاصله و پرانتز', is_active: '۱ یعنی فعال، ۰ یعنی غیرفعال' },
+  Cities: { city_id: 'شماره شهرستان — دست نزنید', name: 'نام نمایشی شهرستان', hashtag: 'هشتگ کانال؛ با # شروع شود، بدون فاصله و پرانتز', is_active: '۱ یعنی فعال، ۰ یعنی غیرفعال', hoze_b: 'کارنامه: تعداد حوزه‌های برادر این ناحیه (حد انتظار = حوزه × ضریب)؛ خالی = عدد نظام‌نامه', hoze_s: 'کارنامه: تعداد حوزه‌های خواهر این ناحیه؛ خالی = عدد نظام‌نامه' },
   Users: { telegram_id: 'آیدی عددی تلگرام', phone: 'شماره موبایل تأییدشده', full_name: 'نام و نام‌خانوادگی', city_id: 'شماره شهرستان', status: 'pending یعنی در انتظار تایید، approved تاییدشده، rejected ردشده، disabled غیرفعال', position: 'نقش در شهرستان — همکار هنگام ثبت‌نام انتخاب می‌کند (تغییر: فهرست کشویی یا پنل /admin)؛ خواهر/برادر اکسل و «گزارش‌های من» از همین ستون است؛ مسئول فضای مجازی دکمه ارسال گزارش ندارد' },
   Whitelist: { phone: 'شماره موبایل همکار (مثل 09123456789) — همین‌جا در شیت بچسبانید', full_name: 'نام و نام‌خانوادگی', city_name: 'نام شهرستان دقیقاً مثل برگه Cities', city_id: 'اختیاری: اگر خالی باشد بات با city_name پیدا می‌کند' },
   Admins: { telegram_id: 'آیدی عددی ادمین', role: 'superadmin یا admin', is_active: '۱ یعنی فعال' },
@@ -74,8 +74,8 @@ function applyValidations_() {
 }
 function seedCitiesIfEmpty_() {
   if (readTable_('Cities').length) return;
-  var rows = CITIES_SEED.map(function (c) { return [String(c[0]), c[1], c[2], '1']; });
-  sheet_('Cities').getRange(2, 1, rows.length, 4).setValues(rows); // نوشتن دسته‌ای
+  var rows = CITIES_SEED.map(function (c) { var h = CARD_BRANCHES_SEED[c[0]] || ['', '']; return [String(c[0]), c[1], c[2], '1', String(h[0]), String(h[1])]; });
+  sheet_('Cities').getRange(2, 1, rows.length, 6).setValues(rows); // نوشتن دسته‌ای
 }
 function randomSecret_() {
   var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', out = '';
@@ -248,8 +248,8 @@ var INSTALL_MARKERS = [
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_']],
   ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_']],
-  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_']],
-  ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_']],
+  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_']],
+  ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook']],
   ['Tests', ['runTests']]
 ];

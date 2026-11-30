@@ -395,6 +395,227 @@ function sendStaffExcel_(chatId, code) {
   return tgSendDocument_(chatId, blob, cut_(cap + '\n(همه ' + cities.length + ' ناحیه به ترتیب ثابت؛ ناحیه بدون مسئول = خانه خالی. فقط کاربران فعال)', 1000));
 }
 
+// ---------- 📑 کارنامه ناحیه (نظام‌نامه معیارهای ارزیابی و حدانتظارها — مدل ۵۰ برادر + ۵۰ خواهر با سرشکن مازاد) ----------
+// حد انتظار هر شاخص = تعداد حوزه‌های بخش × ضریب ماهانه × طول دوره (۱ ماه، ۳ ماه، یا بازه دلخواه = روزها ÷ ۳۰)
+// ضرایب ماهانه هر حوزه: حضوری ۳۱ نفر، مجازی ۲۱۷ نفر، خلاقانه ۶۲ نفر/بازدید، تولید محتوا ۳ مورد (Settings ← card_coefs)
+// نمره هر بخش از ۵۰: حضوری ۱۸ + مجازی ۱۲ (سبد آموزش با سقف ۳۰ و جبران متقابل؛ مازادش به خلاقانه) + خلاقانه ۷.۵ + تولید ۱۰ + ارسال منظم ۲.۵
+// نمره خام بیش از ۵۰ ← مازاد؛ تا اندازه کسری بخش دیگرِ همان ناحیه به آن سرشکن می‌شود. کل ناحیه از ۱۰۰؛ مقیاس نسرا = ۷۰ + ۰.۳ × نمره.
+// تعداد حوزه‌ها در برگه Cities ستون‌های hoze_b (برادر) و hoze_s (خواهر)؛ خالی ← مقدار نظام‌نامه (CARD_BRANCHES_SEED).
+var CARD_BRANCHES_SEED = { 1: [5, 5], 2: [3, 2], 3: [11, 11], 4: [11, 11], 5: [3, 3], 6: [4, 2], 7: [3, 2], 8: [1, 1], 9: [4, 2], 10: [2, 2],
+  11: [3, 2], 12: [5, 4], 13: [2, 1], 14: [1, 1], 15: [2, 2], 16: [2, 1], 17: [4, 3], 18: [5, 4], 19: [5, 3], 20: [2, 2], 21: [2, 1],
+  22: [6, 5], 23: [9, 6], 24: [2, 2], 25: [3, 2], 26: [8, 4], 27: [5, 3], 28: [2, 2], 29: [8, 6], 30: [2, 2], 31: [1, 1], 32: [2, 2] };
+var CARD_COEFS_DEFAULT = '31,217,62,3';
+var CARD_KEYS = ['hoz', 'maj', 'kha', 'tol'];
+var CARD_TYPE_KEY = { 'حضوری': 'hoz', 'توانمندسازی': 'hoz', 'مجازی': 'maj', 'خلاقانه': 'kha', 'تولیدات': 'tol' }; // توانمندسازی (حضوری یا مجازی) ← آموزش حضوری
+var CARD_LABEL = { hoz: 'آموزش حضوری', maj: 'آموزش مجازی', kha: 'سواد رسانه خلاقانه', tol: 'تولید محتوا' };
+var CARD_UNIT = { hoz: 'نفر', maj: 'نفر', kha: 'نفر', tol: 'مورد' };
+var CARD_MAX = { hoz: 18, maj: 12, kha: 7.5, tol: 10 };
+var CARD_SIDE_FA = { b: 'برادران', s: 'خواهران', a: 'تجمیعی' };
+var SEASONS_FA = ['بهار', 'تابستان', 'پاییز', 'زمستان'];
+function round1_(x) { return Math.round((Number(x) || 0) * 10) / 10; }
+function cardBranches_(city) {
+  var d = CARD_BRANCHES_SEED[num_(city && city.city_id)] || [0, 0];
+  var b = num_(city && city.hoze_b), s = num_(city && city.hoze_s);
+  return { b: b > 0 ? b : d[0], s: s > 0 ? s : d[1] };
+}
+function cardCoefs_() {
+  var a = String(getSetting_('card_coefs') || CARD_COEFS_DEFAULT).split(/[,،\s]+/).map(function (x) { return num_(toEnDigits_(x)); });
+  var d = CARD_COEFS_DEFAULT.split(',').map(Number);
+  return { hoz: a[0] > 0 ? a[0] : d[0], maj: a[1] > 0 ? a[1] : d[1], kha: a[2] > 0 ? a[2] : d[2], tol: a[3] > 0 ? a[3] : d[3] };
+}
+function textKey_(s) { var p = parseJalaliInput_(s); return p ? dateKey_(p.jy, p.jm, p.jd) : 0; }
+// کد دوره داخل دکمه‌ها ← دوره کارنامه
+//   m140508 = گزارش آبان ۱۴۰۵ (۲۱ مهر تا ۲۰ آبان) ؛ q14053 = پاییز ۱۴۰۵ (سه دوره مهر، آبان، آذر) ؛ r1405070114050730 = بازه دلخواه
+// sel/jm همان چیزی است که inPeriod_ می‌خواهد؛ mult = ضریب طول دوره؛ periods = دوره‌های ماهانه برای «ارسال منظم گزارش»
+function cardPeriod_(code) {
+  code = String(code || '');
+  var m, y, P = null, t = todayKey_(), i;
+  if ((m = /^m(\d{4})(\d{2})$/.exec(code))) {
+    y = +m[1]; var mo = +m[2];
+    if (y < 1300 || mo < 1 || mo > 12) return null;
+    var pr = periodRange_(y, mo);
+    P = { kind: 'm', sel: y, jm: mo, mult: 1, periods: [{ jy: y, jm: mo }], from: textKey_(pr.from), to: textKey_(pr.to),
+      title: 'گزارش ' + periodName_(y, mo) + ' (۱ ماهه)', multText: '۱ ماه' };
+  } else if ((m = /^q(\d{4})([1-4])$/.exec(code))) {
+    y = +m[1]; var q = +m[2], per = [];
+    if (y < 1300) return null;
+    for (i = 0; i < 3; i++) per.push({ jy: y, jm: q * 3 - 2 + i });
+    var f = textKey_(periodRange_(y, per[0].jm).from), to = textKey_(periodRange_(y, per[2].jm).to);
+    P = { kind: 'q', sel: { from: f, to: to }, jm: 0, mult: 3, periods: per, from: f, to: to, multText: '۳ ماه',
+      title: SEASONS_FA[q - 1] + ' ' + y + ' (۳ ماهه: ' + per.map(function (p) { return JALALI_MONTHS[p.jm - 1]; }).join('، ') + ')' };
+  } else if ((m = /^r(\d{8})(\d{8})$/.exec(code))) {
+    var sp = makeSpan_(m[1], m[2]);
+    if (!sp) return null;
+    var a = keyToJalali_(sp.from), b = keyToJalali_(sp.to), p0 = reportPeriodOf_(a.jy, a.jm, a.jd), p1 = reportPeriodOf_(b.jy, b.jm, b.jd), list = [];
+    for (i = 0; i < 400 && (p0.jy < p1.jy || (p0.jy === p1.jy && p0.jm <= p1.jm)); i++) { list.push(p0); p0 = nextJalaliMonth_(p0.jy, p0.jm); }
+    var days = spanDays_(sp);
+    P = { kind: 'r', sel: sp, jm: 0, mult: days / 30, periods: list, from: sp.from, to: sp.to,
+      title: 'بازه دلخواه (' + days + ' روز)', multText: days + ' روز ÷ ۳۰ = ' + round1_(days / 30) + ' ماه' };
+  }
+  if (!P || !P.from || P.from > t) return null; // دوره‌ای که هنوز شروع نشده
+  P.code = code;
+  P.range = 'از ' + keyText_(P.from) + ' تا ' + keyText_(P.to);
+  P.ongoing = P.to > t;
+  return P;
+}
+// عملکرد واقعی هر بخش: فقط گزارش‌های تاییدشده همان ناحیه و همان دوره (تاریخ برگزاری)
+// گزارش مسئول فضای مجازی یا همکار بدون نقش = «مشترک» ← به نسبت حوزه‌های برادر و خواهر تقسیم می‌شود
+function cardActuals_(reports, posByTg, P, city, br) {
+  var share = br.b + br.s ? br.b / (br.b + br.s) : 0.5, list = [], shared = 0;
+  function blank() { return { hoz: 0, maj: 0, kha: 0, tol: 0, per: {} }; }
+  var acc = { b: blank(), s: blank() };
+  reports.forEach(function (r) {
+    if (r.status !== 'approved' || num_(r.city_id) !== num_(city.city_id) || !inPeriod_(r, P.sel, P.jm)) return;
+    var key = CARD_TYPE_KEY[String(r.class_type || '').replace(/^#/, '')];
+    if (!key) return;
+    var val = key === 'tol' ? 1 : num_(r.participants), sd = reportSide_(r, posByTg), per = reportPeriodOfRow_(r), pk = per ? per.jy * 100 + per.jm : 0;
+    function add(x, f) { acc[x][key] += val * f; if (pk) acc[x].per[pk] = 1; }
+    if (sd === 'b' || sd === 's') add(sd, 1); else { add('b', share); add('s', 1 - share); shared++; }
+    list.push({ r: r, key: key, val: val, side: sd === 'b' || sd === 's' ? sd : 'x' });
+  });
+  return { b: acc.b, s: acc.s, list: list, shared: shared, share: share };
+}
+// نمره مستقل یک بخش از ۵۰ (عیناً فرمول‌های بخش ۵ نظام‌نامه)
+function cardSideScore_(branches, a, P, coef) {
+  var t = {}, r = {};
+  CARD_KEYS.forEach(function (k) { t[k] = branches * coef[k] * P.mult; r[k] = t[k] > 0 ? a[k] / t[k] : 0; });
+  var found = P.periods.filter(function (p) { return a.per[p.jy * 100 + p.jm]; }).length, n = P.periods.length;
+  var pHoz = 18 * r.hoz, pMaj = 12 * r.maj, rawTrain = pHoz + pMaj, train = Math.min(30, rawTrain), spill = Math.max(0, rawTrain - 30);
+  var rawKha = 7.5 * r.kha, kha = Math.min(7.5, rawKha + spill), tol = 10 * Math.min(1, r.tol), rep = 2.5 * (n ? Math.min(1, found / n) : 0);
+  var raw = rawTrain + rawKha + tol + rep; // = سهم‌های سقف‌دار + «مازاد شاخص‌ها» (مازاد تولید محتوا منتقل نمی‌شود)
+  return { branches: branches, t: t, a: a, r: r, found: found, n: n, pHoz: pHoz, pMaj: pMaj, train: train, rawKha: rawKha, kha: kha,
+    spill: kha - Math.min(7.5, rawKha), tol: tol, rep: rep, extra: raw - (train + kha + tol + rep),
+    raw: round1_(raw), indep: Math.min(50, round1_(raw)), surplus: Math.max(0, round1_(raw - 50)) };
+}
+function cardTier_(score100) { return score100 >= 85 ? 'عالی' : score100 >= 50 ? 'متوسط' : 'ضعیف'; }
+function cardTierNasra_(score) { return score >= 90 ? 'عالی' : score >= 75 ? 'متوسط' : 'ضعیف'; }
+// کارنامه کامل یک ناحیه (هر دو بخش + سرشکن)؛ برای کارنامه برادر/خواهر هم لازم است، چون سرشکن به بخش دیگر بستگی دارد
+function cardResult_(reports, posByTg, P, city) {
+  var br = cardBranches_(city), coef = cardCoefs_(), act = cardActuals_(reports, posByTg, P, city, br);
+  var b = cardSideScore_(br.b, act.b, P, coef), s = cardSideScore_(br.s, act.s, P, coef);
+  var b2s = round1_(Math.min(b.surplus, 50 - s.indep)), s2b = round1_(Math.min(s.surplus, 50 - b.indep));
+  b.received = s2b; b.given = b2s; s.received = b2s; s.given = s2b;
+  b.final = Math.min(50, round1_(b.indep + s2b)); s.final = Math.min(50, round1_(s.indep + b2s));
+  var total = Math.min(100, round1_(b.final + s.final)), nasra = round1_(70 + 30 * total / 100);
+  return { P: P, city: city, br: br, coef: coef, act: act, b: b, s: s, b2s: b2s, s2b: s2b, total: total, nasra: nasra,
+    tier: cardTier_(total), tierNasra: cardTierNasra_(nasra) };
+}
+function cardNum_(x) { var v = round1_(x); return (v % 1 ? v.toFixed(1) : String(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function cardPct_(r) { return Math.round(r * 100) + '٪'; }
+function spillText_(c) {
+  if (c.b2s) return c.b2s.toFixed(1) + ' نمره از مازاد فعالیت برادر به خواهر سرشکن شد';
+  if (c.s2b) return c.s2b.toFixed(1) + ' نمره از مازاد فعالیت خواهر به برادر سرشکن شد';
+  if (c.b.surplus || c.s.surplus) return 'مازاد ' + (c.b.surplus ? 'برادر' : 'خواهر') + ' (' + Math.max(c.b.surplus, c.s.surplus).toFixed(1) + ' نمره) لازم نشد؛ بخش دیگر کامل است';
+  return 'بدون سرشکن مازاد';
+}
+function cardSideLines_(x, name) { // سطرهای شاخص‌های یک بخش
+  var L = [];
+  CARD_KEYS.forEach(function (k) {
+    var pts = k === 'hoz' ? x.pHoz : k === 'maj' ? x.pMaj : k === 'kha' ? Math.min(7.5, x.rawKha) : x.tol;
+    L.push('• ' + CARD_LABEL[k] + ': ' + cardNum_(x.a[k]) + ' از ' + cardNum_(x.t[k]) + ' ' + CARD_UNIT[k] + ' — ' + cardPct_(x.r[k]) + ' — ' + cardNum_(pts) + ' از ' + CARD_MAX[k] +
+      (k === 'kha' && x.spill > 0.05 ? ' (+' + cardNum_(x.spill) + ' از مازاد آموزش)' : ''));
+    if (k === 'maj') L.push('   ↳ سبد آموزش (حضوری + مجازی، جبران متقابل): ' + cardNum_(x.train) + ' از 30');
+  });
+  L.push('• ارسال منظم گزارش: ' + x.found + ' از ' + x.n + ' دوره ماهانه — ' + cardNum_(x.rep) + ' از 2.5');
+  if (x.extra > 0.05) L.push('• مازاد شاخص‌ها (فراتر از سقف‌ها): +' + cardNum_(x.extra));
+  L.push('🧮 نمره مستقل ' + name + ': ' + cardNum_(x.indep) + ' از 50' + (x.surplus ? ' (نمره خام ' + cardNum_(x.raw) + '؛ مازاد ' + x.surplus.toFixed(1) + ')' : ''));
+  return L;
+}
+function cardHead_(c, title) {
+  var P = c.P;
+  return [title, '🗓 ' + P.title, '📅 برنامه‌های ' + P.range + ' (بر اساس تاریخ برگزاری)'].concat(P.ongoing ? ['⏳ این دوره هنوز تمام نشده است؛ حد انتظار برای کل دوره حساب شده است.'] : []);
+}
+function cardText_(c, side, quality) {
+  var L, P = c.P, shared = c.act.shared ? 'ℹ️ ' + c.act.shared + ' گزارش مشترک (مسئول فضای مجازی یا همکار بدون نقش) به نسبت حوزه‌ها تقسیم شد: برادر ' + Math.round(c.act.share * 100) + '٪، خواهر ' + Math.round((1 - c.act.share) * 100) + '٪' : '';
+  if (side === 'b' || side === 's') {
+    var x = c[side], nm = side === 'b' ? 'برادر' : 'خواهر';
+    L = cardHead_(c, '📑 کارنامه ناحیه ' + c.city.name + ' — ' + CARD_SIDE_FA[side]);
+    L.push('🏠 حوزه‌های ' + nm + ': ' + x.branches + ' — طول دوره: ' + P.multText, '', '📊 عملکرد از حد انتظار — تحقق — نمره');
+    L = L.concat(cardSideLines_(x, nm));
+    if (x.received) L.push('↔️ ' + spillText_(c) + ' (' + cardNum_(x.indep) + ' + ' + x.received.toFixed(1) + ')');
+    else if (x.given) L.push('↔️ ' + spillText_(c));
+    else if (x.surplus) L.push('↔️ ' + spillText_(c));
+    L.push('━━━━━━━━', '⭐️ نمره نهایی ' + nm + ': ' + cardNum_(x.final) + ' از 50 (' + Math.round(x.final * 2) + '٪) — سطح: ' + cardTier_(x.final * 2));
+  } else {
+    L = cardHead_(c, '📑 کارنامه تجمیعی ناحیه ' + c.city.name);
+    L.push('🏠 حوزه‌ها: برادر ' + c.br.b + ' + خواهر ' + c.br.s + ' = ' + (c.br.b + c.br.s) + ' — طول دوره: ' + P.multText);
+    [['b', '👨 برادران'], ['s', '👩 خواهران']].forEach(function (z) { L.push('', z[1]); L = L.concat(cardSideLines_(c[z[0]], z[0] === 'b' ? 'برادر' : 'خواهر')); });
+    L.push('', '↔️ سرشکن: ' + spillText_(c),
+      '👨 نمره نهایی برادر: ' + cardNum_(c.b.final) + ' از 50' + (c.b.received ? ' (مستقل ' + cardNum_(c.b.indep) + ' + ' + c.b.received.toFixed(1) + ' از مازاد خواهر)' : ''),
+      '👩 نمره نهایی خواهر: ' + cardNum_(c.s.final) + ' از 50' + (c.s.received ? ' (مستقل ' + cardNum_(c.s.indep) + ' + ' + c.s.received.toFixed(1) + ' از مازاد برادر)' : ''),
+      '━━━━━━━━', '⭐️ نمره کل ناحیه: ' + cardNum_(c.total) + ' از 100 — سطح: ' + c.tier,
+      '🎯 مقیاس نسرا (۷۰ تا ۱۰۰): ' + cardNum_(c.nasra) + ' — سطح در این مقیاس: ' + c.tierNasra);
+  }
+  if (shared) L.push(shared);
+  if (quality) L.push('⭐️ کیفیت گزارشات (امتیاز ۱ تا ۵ ادمین‌ها؛ جدا از نمره کارنامه): ' + (quality.scored ? quality.avg + ' از 5' : 'بدون امتیاز'));
+  return L.join('\n');
+}
+// اکسل کارنامه: برگه ۱ جدول کارنامه، برگه ۲ گزارش‌هایی که در محاسبه آمده‌اند (برای پیگیری عددها)
+var CARD_COLS = [['بخش', 12], ['شاخص', 34], ['حد انتظار', 14], ['عملکرد واقعی', 14], ['درصد تحقق', 12], ['نمره', 10], ['سقف نمره', 10]];
+var CARD_LIST_COLS = [['ردیف', 7], ['شماره گزارش', 12], ['تاریخ برگزاری', 13], ['نوع برنامه', 14], ['شاخص', 18], ['بخش', 22], ['تعداد (نفر/بازدید/مورد)', 16], ['موضوع', 40]];
+function cardSheets_(c, side) {
+  var rows = [], sides = side === 'a' ? ['b', 's'] : [side];
+  function n1(v) { return round1_(v); }
+  sides.forEach(function (sd) {
+    var x = c[sd], nm = sd === 'b' ? 'برادر' : 'خواهر';
+    rows.push([nm, 'تعداد حوزه‌های ' + nm + ': ' + x.branches + ' (حد انتظار = حوزه × ضریب ماهانه × ' + c.P.multText + ')', '', '', '', '', '']);
+    CARD_KEYS.forEach(function (k) {
+      var pts = k === 'hoz' ? x.pHoz : k === 'maj' ? x.pMaj : k === 'kha' ? Math.min(7.5, x.rawKha) : x.tol;
+      rows.push([nm, CARD_LABEL[k] + ' (' + CARD_UNIT[k] + ')', n1(x.t[k]), n1(x.a[k]), cardPct_(x.r[k]), n1(pts), CARD_MAX[k]]);
+      if (k === 'maj') rows.push([nm, 'سبد آموزش (حضوری + مجازی، جبران متقابل)', '', '', '', n1(x.train), 30]);
+      if (k === 'kha' && x.spill > 0.05) rows.push([nm, 'سرریز مازاد آموزش به خلاقانه', '', '', '', n1(x.spill), '']);
+    });
+    rows.push([nm, 'ارسال منظم گزارش (دوره ماهانه)', x.n, x.found, cardPct_(x.n ? Math.min(1, x.found / x.n) : 0), n1(x.rep), 2.5]);
+    if (x.extra > 0.05) rows.push([nm, 'مازاد شاخص‌ها (فراتر از سقف‌ها)', '', '', '', n1(x.extra), '']);
+    rows.push([nm, 'نمره مستقل', '', '', '', n1(x.indep), 50]);
+    if (x.surplus) rows.push([nm, 'مازاد قابل انتقال', '', '', '', x.surplus, '']);
+    if (x.given) rows.push([nm, 'مازاد اهدایی به ' + (sd === 'b' ? 'خواهر' : 'برادر'), '', '', '', x.given, '']);
+    if (x.received) rows.push([nm, 'مازاد دریافتی از ' + (sd === 'b' ? 'خواهر' : 'برادر'), '', '', '', x.received, '']);
+    rows.push([nm, 'نمره نهایی ' + nm, '', '', Math.round(x.final * 2) + '٪', x.final, 50]);
+    if (side !== 'a') rows.push([nm, 'سطح', '', '', '', cardTier_(x.final * 2), '']);
+  });
+  rows.push(['ناحیه', 'وضعیت سرشکن', '', '', '', spillText_(c), '']);
+  if (side === 'a') {
+    rows.push(['ناحیه', 'نمره کل ناحیه (۰ تا ۱۰۰)', '', '', '', c.total, 100], ['ناحیه', 'سطح', '', '', '', c.tier, ''],
+      ['ناحیه', 'مقیاس نسرا (۷۰ تا ۱۰۰)', '', '', '', c.nasra, 100], ['ناحیه', 'سطح در مقیاس نسرا', '', '', '', c.tierNasra, '']);
+  }
+  var title = 'کارنامه ' + (side === 'a' ? 'تجمیعی ' : '') + 'ناحیه ' + c.city.name + (side === 'a' ? '' : ' — ' + CARD_SIDE_FA[side]) + ' — ' + c.P.title + ' — ' + c.P.range;
+  var lst = c.act.list.filter(function (e) { return side === 'a' || e.side === side || e.side === 'x'; }).sort(function (p, q) {
+    var dp = reportEventDate_(p.r), dq = reportEventDate_(q.r);
+    return (dp ? dateKey_(dp.jy, dp.jm, dp.jd) : 0) - (dq ? dateKey_(dq.jy, dq.jm, dq.jd) : 0) || num_(p.r.report_id) - num_(q.r.report_id);
+  }).map(function (e, i) {
+    var d = reportEventDate_(e.r), shareTxt = e.side === 'x' ? 'مشترک (برادر ' + Math.round(c.act.share * 100) + '٪ / خواهر ' + Math.round((1 - c.act.share) * 100) + '٪)' : (e.side === 'b' ? 'برادر' : 'خواهر');
+    return [i + 1, num_(e.r.report_id), d ? formatJalali_(d.jy, d.jm, d.jd) : '', String(e.r.class_type || '').replace(/^#/, ''), CARD_LABEL[e.key], shareTxt, e.val, String(e.r.subject || '')];
+  });
+  return [{ name: 'کارنامه', title: title, cols: CARD_COLS, rows: rows },
+    { name: 'گزارش‌های محاسبه‌شده', title: 'گزارش‌های تاییدشده‌ای که در این کارنامه حساب شده‌اند (' + lst.length + ')', cols: CARD_LIST_COLS, rows: lst }];
+}
+function sendCardExcel_(chatId, P, city, side) {
+  var c = cardResult_(readTable_('Reports'), positionsByTg_(readTable_('Users')), P, city);
+  var sheets = cardSheets_(c, side), parts = xlsxBook_(sheets);
+  var tag = P.kind === 'r' ? 'بازه ' + keyText_(P.from).replace(/\//g, '-') + ' تا ' + keyText_(P.to).replace(/\//g, '-') : P.title.replace(/\s*\(.*$/, '');
+  var fileName = safeFileName_('کارنامه ' + city.name + ' - ' + CARD_SIDE_FA[side] + ' - ' + tag) + '.xlsx';
+  var blob = Utilities.zip(parts.map(function (p) { return Utilities.newBlob(p.content, 'application/xml', p.name); }), fileName);
+  blob.setContentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  var score = side === 'a' ? cardNum_(c.total) + ' از 100 (' + c.tier + ') — مقیاس نسرا ' + cardNum_(c.nasra) : cardNum_(c[side].final) + ' از 50 (' + cardTier_(c[side].final * 2) + ')';
+  return tgSendDocument_(chatId, blob, cut_('📑 کارنامه ' + city.name + ' — ' + CARD_SIDE_FA[side] + '\n🗓 ' + P.title + '\n📅 ' + P.range + '\n⭐️ ' + score +
+    '\n(برگه ۱: کارنامه؛ برگه ۲: گزارش‌هایی که حساب شده‌اند)', 1000));
+}
+// تعداد حوزه‌های خالی در Cities ← مقدار نظام‌نامه (installPhase4)؛ عددهای موجود دست نمی‌خورند
+function fillCardBranches_() {
+  var sh = sheet_('Cities'), rows = readTable_('Cities'), cb = SHEETS.Cities.indexOf('hoze_b') + 1, filled = 0;
+  if (!sh || !rows.length || cb < 1) return 0;
+  var vals = rows.map(function (c) {
+    var d = CARD_BRANCHES_SEED[num_(c.city_id)] || ['', ''];
+    var b = String(cellToStr_(c.hoze_b) || '').trim(), s = String(cellToStr_(c.hoze_s) || '').trim();
+    if (!b && d[0] !== '') { b = String(d[0]); filled++; }
+    if (!s && d[1] !== '') { s = String(d[1]); filled++; }
+    return [b, s];
+  });
+  if (filled) sh.getRange(2, cb, vals.length, 2).setValues(vals);
+  return filled;
+}
+
 // ---------- بکاپ ----------
 function backupFolder_() {
   var id = getSetting_('backup_folder_id');
@@ -475,6 +696,8 @@ function installPhase4() {
     setSetting_('reminder_days', AUTO.DEFAULTS.reminder_days, 'روزهای ماه شمسی برای یادآوری، با ویرگول؛ دوره هر ماه روز ۲۰ تمام می‌شود (مثلاً 15,18)');
     Logger.log('روزهای یادآوری از 20,27 به ' + AUTO.DEFAULTS.reminder_days + ' تغییر کرد (چون دوره گزارش هر ماه روز ۲۰ تمام می‌شود).');
   }
+  var hz = fillCardBranches_(); // کارنامه: تعداد حوزه‌های برادر/خواهر هر ناحیه (برگه Cities)
+  if (!getSetting_('card_coefs')) setSetting_('card_coefs', CARD_COEFS_DEFAULT, 'کارنامه: ضریب ماهانه حد انتظار هر حوزه — حضوری، مجازی، خلاقانه، تولید محتوا (با ویرگول)');
   bustCache_();
   var active = readTable_('Users').filter(isActiveEmployee_);
   var noPos = active.filter(function (u) { return !positionOf_(u.position); }).length;
@@ -486,6 +709,7 @@ function installPhase4() {
   Logger.log('ستون‌های score ، score_by و notice_msg_id (امتیاز ۱ تا ۵ هر گزارش) به برگه Reports اضافه شد.');
   Logger.log('برگه Samples (نمونه گزارش‌ها) آماده است؛ نمونه‌ها را از پنل /admin ← 📚 نمونه گزارش‌ها ثبت کنید.');
   Logger.log('همکاران فعال: ' + active.length + ' — بدون نقش: ' + noPos + ' (نقش را در برگه Users، ستون position از فهرست کشویی بگذارید، یا در پنل /admin ← کاربران؛ وگرنه بات دفعه بعد که از منو استفاده کنند، یک بار از خودشان می‌پرسد)');
+  Logger.log('📑 کارنامه: ستون‌های hoze_b و hoze_s (تعداد حوزه برادر/خواهر) در برگه Cities' + (hz ? ' — ' + hz + ' خانه خالی با عدد نظام‌نامه پر شد' : ' آماده است') + '؛ ضرایب در Settings ← card_coefs');
   Logger.log('حالا runTests را Run کنید و بعد Deploy ← Manage deployments ← Edit ← New version ← Deploy.');
 }
 
