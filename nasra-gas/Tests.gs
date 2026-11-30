@@ -748,18 +748,19 @@ function runTests() {
     eq(R.mult + '|' + R.periods.map(function (p) { return p.jm; }).join(','), '1|7,8', 'بازه ۳۰ روزه = ۱ ماه؛ دو دوره ماهانه');
     ok(!cardPeriod_('q15004') && !cardPeriod_('m140513') && !cardPeriod_('x') && !cardPeriod_('r1405073014050701'), 'دوره آینده/نامعتبر ← null');
     var id = 0, reps = [];
-    function add(pos, type, ppl, n, month, day) {
+    function add(pos, type, ppl, n, month, day, sub) {
       for (var i = 0; i < (n || 1); i++) reps.push({ report_id: ++id, status: 'approved', city_id: 29, submitter_position: pos, class_type: '#' + type, participants: ppl,
-        event_year: 1405, event_month: month || 7, event_day: day || 10 });
+        event_year: 1405, event_month: month || 7, event_day: day || 10, class_sub: sub || '' });
     }
     var BR = 'فرمانده گردان برادر', SI = 'مسئول نسرا خواهر';
-    add(BR, 'حضوری', 200); add(BR, 'توانمندسازی', 48); add(BR, 'مجازی', 434); add(BR, 'خلاقانه', 496); add(BR, 'تولیدات', 0, 12);
+    add(BR, 'حضوری', 200); add(BR, 'توانمندسازی', 48, 1, 7, 10, 'حضوری'); add(BR, 'مجازی', 300); add(BR, 'توانمندسازی', 134, 1, 7, 10, '#مجازی'); add(BR, 'خلاقانه', 496); add(BR, 'تولیدات', 0, 12);
     add(SI, 'حضوری', 186); add(SI, 'مجازی', 2604); add(SI, 'خلاقانه', 186); add(SI, 'تولیدات', 0, 18);
     reps.push({ report_id: 999, status: 'rejected', city_id: 29, submitter_position: BR, class_type: '#حضوری', participants: 5000, event_year: 1405, event_month: 7, event_day: 10 });
     reps.push({ report_id: 998, status: 'approved', city_id: 28, submitter_position: BR, class_type: '#حضوری', participants: 5000, event_year: 1405, event_month: 7, event_day: 10 });
     var c = cardResult_(reps, {}, P, { city_id: 29, name: 'نجف آباد' });
     eq([c.b.t.hoz, c.b.t.maj, c.b.t.kha, c.b.t.tol, c.s.t.hoz, c.s.t.maj].join(','), '248,1736,496,24,186,1302', 'حد انتظار ۱ ماهه (۸ و ۶ حوزه)');
-    eq([c.b.a.hoz, c.b.a.maj, c.b.a.tol].join(','), '248,434,12', 'عملکرد: حضوری + توانمندسازی؛ تولید = تعداد گزارش؛ ردشده و ناحیه دیگر حساب نمی‌شوند');
+    eq([cardKey_({ class_type: '#توانمندسازی', class_sub: '#مجازی' }), cardKey_({ class_type: 'توانمندسازی', class_sub: 'حضوری' }), cardKey_({ class_type: 'توانمندسازی' }), cardKey_({ class_type: 'نشست' })].join(','), 'maj,hoz,hoz,', 'توانمندسازی مجازی ← آموزش مجازی');
+    eq([c.b.a.hoz, c.b.a.maj, c.b.a.tol].join(','), '248,434,12', 'عملکرد: حضوری = حضوری + توانمندسازی حضوری؛ مجازی = مجازی + توانمندسازی مجازی؛ تولید = تعداد گزارش؛ ردشده و ناحیه دیگر حساب نمی‌شوند');
     eq([round1_(c.b.pHoz), round1_(c.b.pMaj), c.b.train, c.b.kha, c.b.tol, c.b.rep, c.b.indep, c.b.surplus].join(','), '18,3,21,7.5,5,2.5,36,0', 'برادر: ۱۸ + ۳ + ۷.۵ + ۵ + ۲.۵ = ۳۶');
     eq([c.s.train, c.s.kha, round1_(c.s.spill), c.s.tol, c.s.raw, c.s.indep, c.s.surplus].join(','), '30,7.5,3.8,10,58.3,50,8.3', 'خواهر: سبد آموزش ۳۰ (مازاد به خلاقانه)، خام ۵۸.۳ ← مستقل ۵۰ + مازاد ۸.۳');
     eq([c.s2b, c.b2s, c.b.final, c.s.final, c.total, c.tier, c.nasra, c.tierNasra].join(','), '8.3,0,44.3,50,94.3,عالی,98.3,عالی', 'سرشکن خواهر ← برادر، نمره کل و مقیاس نسرا');
@@ -768,7 +769,7 @@ function runTests() {
     ok(tb.indexOf('⭐️ نمره نهایی برادر: 44.3 از 50') !== -1 && tb.indexOf('(36 + 8.3)') !== -1 && tb.indexOf('کیفیت گزارشات') !== -1 && tb.indexOf('248 از 248 نفر — 100٪ — 18 از 18') !== -1, 'متن کارنامه برادر:\n' + tb);
     ok(ta.indexOf('⭐️ نمره کل ناحیه: 94.3 از 100 — سطح: عالی') !== -1 && ta.indexOf('مقیاس نسرا (۷۰ تا ۱۰۰): 98.3') !== -1 && ta.indexOf('👩 خواهران') !== -1, 'متن کارنامه تجمیعی');
     var sh = cardSheets_(c, 'a'), last = sh[0].rows.filter(function (r) { return r[1] === 'نمره کل ناحیه (۰ تا ۱۰۰)'; })[0];
-    ok(last && last[5] === 94.3 && sh[1].rows.length === 37 && sh[0].title.indexOf('کارنامه تجمیعی ناحیه نجف آباد') === 0, 'اکسل: جدول کارنامه + ۳۷ گزارش محاسبه‌شده');
+    ok(last && last[5] === 94.3 && sh[1].rows.length === 38 && sh[0].title.indexOf('کارنامه تجمیعی ناحیه نجف آباد') === 0, 'اکسل: جدول کارنامه + ۳۸ گزارش محاسبه‌شده');
     reps.push({ report_id: 1000, status: 'approved', city_id: 29, submitter_position: 'مسئول فضای مجازی', class_type: '#حضوری', participants: 140, event_year: 1405, event_month: 7, event_day: 12 });
     var c2 = cardResult_(reps, {}, P, { city_id: 29, name: 'نجف آباد' });
     eq(round1_(c2.b.a.hoz) + '|' + round1_(c2.s.a.hoz) + '|' + c2.act.shared, '328|246|1', 'گزارش مشترک به نسبت حوزه‌ها (۸ به ۶)');

@@ -406,7 +406,7 @@ var CARD_BRANCHES_SEED = { 1: [5, 5], 2: [3, 2], 3: [11, 11], 4: [11, 11], 5: [3
   22: [6, 5], 23: [9, 6], 24: [2, 2], 25: [3, 2], 26: [8, 4], 27: [5, 3], 28: [2, 2], 29: [8, 6], 30: [2, 2], 31: [1, 1], 32: [2, 2] };
 var CARD_COEFS_DEFAULT = '31,217,62,3';
 var CARD_KEYS = ['hoz', 'maj', 'kha', 'tol'];
-var CARD_TYPE_KEY = { 'حضوری': 'hoz', 'توانمندسازی': 'hoz', 'مجازی': 'maj', 'خلاقانه': 'kha', 'تولیدات': 'tol' }; // توانمندسازی (حضوری یا مجازی) ← آموزش حضوری
+var CARD_TYPE_KEY = { 'حضوری': 'hoz', 'توانمندسازی': 'hoz', 'مجازی': 'maj', 'خلاقانه': 'kha', 'تولیدات': 'tol' }; // توانمندسازی حضوری ← آموزش حضوری ؛ توانمندسازی مجازی ← آموزش مجازی (cardKey_)
 var CARD_LABEL = { hoz: 'آموزش حضوری', maj: 'آموزش مجازی', kha: 'سواد رسانه خلاقانه', tol: 'تولید محتوا' };
 var CARD_UNIT = { hoz: 'نفر', maj: 'نفر', kha: 'نفر', tol: 'مورد' };
 var CARD_MAX = { hoz: 18, maj: 12, kha: 7.5, tol: 10 };
@@ -458,6 +458,12 @@ function cardPeriod_(code) {
   P.ongoing = P.to > t;
   return P;
 }
+// شاخص کارنامه یک گزارش: hoz / maj / kha / tol ؛ توانمندسازی بر اساس زیرشاخه (مجازی ← آموزش مجازی، بقیه ← آموزش حضوری)
+function cardKey_(r) {
+  var type = String(r.class_type || '').replace(/^#/, ''), key = CARD_TYPE_KEY[type];
+  if (type === 'توانمندسازی' && subLabel_(r.class_sub) === 'مجازی') key = 'maj';
+  return key || '';
+}
 // عملکرد واقعی هر بخش: فقط گزارش‌های تاییدشده همان ناحیه و همان دوره (تاریخ برگزاری)
 // گزارش مسئول فضای مجازی یا همکار بدون نقش = «مشترک» ← به نسبت حوزه‌های برادر و خواهر تقسیم می‌شود
 function cardActuals_(reports, posByTg, P, city, br) {
@@ -466,7 +472,7 @@ function cardActuals_(reports, posByTg, P, city, br) {
   var acc = { b: blank(), s: blank() };
   reports.forEach(function (r) {
     if (r.status !== 'approved' || num_(r.city_id) !== num_(city.city_id) || !inPeriod_(r, P.sel, P.jm)) return;
-    var key = CARD_TYPE_KEY[String(r.class_type || '').replace(/^#/, '')];
+    var key = cardKey_(r);
     if (!key) return;
     var val = key === 'tol' ? 1 : num_(r.participants), sd = reportSide_(r, posByTg), per = reportPeriodOfRow_(r), pk = per ? per.jy * 100 + per.jm : 0;
     function add(x, f) { acc[x][key] += val * f; if (pk) acc[x].per[pk] = 1; }

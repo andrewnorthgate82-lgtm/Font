@@ -30,7 +30,7 @@ function add(pos, type, ppl, extra) {
     event_year: String(t.jy), event_month: String(t.jm), event_day: String(t.jd), event_jalali: C.formatJalali_(t.jy, t.jm, t.jd),
     class_type: '#' + type, subject: 'موضوع ' + rid, participants: String(ppl), score: '4' }, extra || {}));
 }
-add('فرمانده گردان برادر', 'حضوری', 124); add('فرمانده گردان برادر', 'مجازی', 868); add('مسئول نسرا خواهر', 'حضوری', 186);
+add('فرمانده گردان برادر', 'حضوری', 124); add('فرمانده گردان برادر', 'مجازی', 600); add('فرمانده گردان برادر', 'توانمندسازی', 268, { class_sub: '#مجازی' }); add('مسئول نسرا خواهر', 'حضوری', 186);
 add('مسئول نسرا خواهر', 'تولیدات', 0); add('مسئول فضای مجازی', 'خلاقانه', 140); add('مسئول نسرا خواهر', 'حضوری', 999, { status: 'rejected' });
 C.bustCache_();
 
@@ -47,14 +47,14 @@ ok(btns(r.s)[0].callback_data === 'A:gc:' + seasonCode + ':0' && /\(جاری\)/.
 ok(btns(r.s).filter(b => /^A:gc:q/.test(b.callback_data)).length === 8, 'هشت فصل در هر صفحه');
 r = click('A:gc:' + seasonCode + ':0');
 const cityBtns = btns(r.s).filter(b => /^A:gs:/.test(b.callback_data));
-ok(cityBtns.length === 32 && cityBtns.some(b => b.callback_data === 'A:gs:' + seasonCode + ':29' && /\(5\)/.test(b.text)), 'هر ۳۲ ناحیه در یک صفحه با تعداد گزارش (نجف آباد ۵)');
+ok(cityBtns.length === 32 && cityBtns.some(b => b.callback_data === 'A:gs:' + seasonCode + ':29' && /\(6\)/.test(b.text)), 'هر ۳۲ ناحیه در یک صفحه با تعداد گزارش (نجف آباد ۶)');
 ok(/⏳ این دوره هنوز تمام نشده است/.test(r.s.p.text), 'هشدار دوره جاری');
 r = click('A:gs:' + seasonCode + ':29');
 ok(/🏠 حوزه‌ها: برادر 8، خواهر 6/.test(r.s.p.text) && btns(r.s).slice(0, 3).map(b => b.text).join('|') === '👩 خواهر|👨 برادر|👥 تجمیعی', 'انتخاب بخش:\n' + r.s.p.text);
 r = click('A:gk:' + seasonCode + ':29:b');
 let txt = r.s.p.text;
 ok(txt.startsWith('📑 کارنامه ناحیه نجف آباد — برادران') && txt.includes('🏠 حوزه‌های برادر: 8 — طول دوره: ۳ ماه'), 'سرتیتر کارنامه برادر:\n' + txt.split('\n').slice(0, 5).join('\n'));
-ok(txt.includes('• آموزش حضوری: 124 از 744 نفر — 17٪ — 3 از 18') && txt.includes('• آموزش مجازی: 868 از 5,208 نفر — 17٪ — 2 از 12'), 'شاخص‌های برادر (۳ ماهه)');
+ok(txt.includes('• آموزش حضوری: 124 از 744 نفر — 17٪ — 3 از 18') && txt.includes('• آموزش مجازی: 868 از 5,208 نفر — 17٪ — 2 از 12'), 'شاخص‌های برادر (۳ ماهه؛ مجازی ۶۰۰ + توانمندسازی مجازی ۲۶۸)');
 ok(txt.includes('• سواد رسانه خلاقانه: 80 از 1,488 نفر') && txt.includes('ℹ️ 1 گزارش مشترک'), 'خلاقانه مشترک به نسبت ۸ به ۶ (۸۰ برادر)');
 ok(txt.includes('• ارسال منظم گزارش: 1 از 3 دوره ماهانه — 0.8 از 2.5') && /⭐️ نمره نهایی برادر: [\d.]+ از 50/.test(txt) && txt.includes('⭐️ کیفیت گزارشات'), 'ارسال منظم + نمره نهایی + کیفیت');
 ok(btns(r.s)[0].callback_data === 'A:gx:' + seasonCode + ':29:b' && btns(r.s).some(b => b.callback_data === 'A:gk:' + seasonCode + ':29:a'), 'دکمه اکسل + رفتن به تجمیعی');
