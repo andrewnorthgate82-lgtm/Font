@@ -62,12 +62,12 @@ msg(null, { media_group_id: 'D', document: { file_id: 'D2', file_unique_id: 'uD2
 msg(null, { video: { file_id: 'V1', file_unique_id: 'uV1' } });
 msg(null, { voice: { file_id: 'O1', file_unique_id: 'uO1' } });
 cb('pd');
-ok(st().state === 'form:class', 'قدم ۲');
+ok(st().state === 'form:target', 'قدم ۲ (نوع مخاطب)');
 n = env.tgCalls.length; msg(null, { photo: [{ file_id: 'Z', file_unique_id: 'uZ' }] });
 ok(/فقط در قدم ۱/.test(textsTo(since(n), 700)) && st().data.photos.length === 5, 'عکس در قدم‌های بعد ← راهنما');
 
 // ---------- تولیدات ----------
-cb('ct:4'); cb('sb:2');
+cb('ag:1'); cb('cu:3'); cb('sb:2');
 const te = env.tgCalls.filter(c => c.p.chat_id == 700 && c.p.reply_markup && c.p.reply_markup.inline_keyboard).pop().p.reply_markup.inline_keyboard.flat().find(b => /حامد کمال/.test(b.text)).callback_data;
 cb(te); n = env.tgCalls.length; msg('سواد رسانه');
 ok(st().state === 'form:preview', 'پیش‌نمایش');

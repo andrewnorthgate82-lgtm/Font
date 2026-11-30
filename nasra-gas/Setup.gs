@@ -241,12 +241,12 @@ function handleStatus_(msg) {
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
   ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU']],
-  ['Caption', ['buildCaption_', 'buildCaptionV1_', 'typeFlow_', 'CLASS_SUBS']],
+  ['Caption', ['buildCaption_', 'buildCaptionV1_', 'typeFlow_', 'CLASS_SUBS', 'audienceFor_', 'targetOf_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
   ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_']],
-  ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_']],
+  ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_']],
   ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_']],

@@ -553,7 +553,14 @@ function runTests() {
     eq(cap({ class_type: 'توانمندسازی', class_sub: 'مجازی', link: '' }), head + '⭕️ نوع کلاس: #توانمندسازی (مجازی)\n📄 موضوع: جنگ شناختی\n👨‍🏫 مدرس یا سخنران: حامد کمال\n' +
       '📆 تاریخ برگزاری: 1405/08/03\n⏰ ساعت برگزاری: 18:30\n⏳ مدت زمان برگزاری: 60 دقیقه\n🚻 تعداد نفرات شرکت کننده: 40 نفر\n👥 نوع مخاطبین: #گردان\n' +
       '💻 بستر برگزاری: اسکای روم\n🔗 لینک برگزاری: ندارد', 'کپشن توانمندسازی مجازی (با ساعت، لینک ندارد)');
-    ok(cap({ class_type: 'توانمندسازی', class_sub: 'حضوری', operation_name: 'بصیرت', place: 'پایگاه\nسالن ۲' }).indexOf('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)\n💢 نام عملیات: بصیرت') !== -1, 'توانمندسازی حضوری = قالب حضوری');
+    var ce = cap({ class_type: 'توانمندسازی', class_sub: 'حضوری', operation_name: 'بصیرت', place: 'پایگاه\nسالن ۲' });
+    ok(ce.indexOf('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)\n📄 موضوع: جنگ شناختی') !== -1 && ce.indexOf('نام عملیات') === -1 && ce.indexOf('⏰ ساعت برگزاری: 18:30') !== -1, 'توانمندسازی حضوری = قالب حضوری بدون نام عملیات');
+    eq([audienceFor_('توانمندسازی'), audienceFor_('#حضوری'), audienceFor_('مجازی'), audienceFor_('خلاقانه'), audienceFor_('تولیدات')].join(','), 'گردان,عموم,عموم,,', 'نوع مخاطبین از روی نوع کلاس');
+    var fd = { class_type: 'حضوری', audience: 'گردان', operation_name: '', subject: 'x', instructor_name: 'y', event_year: 1405, event_month: 8, event_day: 3, event_time: '10:00', duration_min: 60, participants: 9, place: 'z' };
+    ok(captionFromData_(fd, '#نجف_آباد', '1405/08/06').indexOf('👥 نوع مخاطبین: #عموم') !== -1, 'فرم همکار: حضوری ← همیشه #عموم (مقدار کهنه نادیده)');
+    fd.class_type = 'توانمندسازی'; fd.class_sub = 'حضوری';
+    ok(captionFromData_(fd, '#نجف_آباد', '1405/08/06').indexOf('👥 نوع مخاطبین: #گردان') !== -1, 'فرم همکار: توانمندسازی ← #گردان');
+    ok(cap({ class_type: 'حضوری', audience: '' }).indexOf('👥 نوع مخاطبین: #عموم') !== -1, 'مخاطب خالی ← از روی نوع');
     ok(/🏫 بستر \/ مکان برگزاری:\nپایگاه\nسالن ۲$/.test(cap({ class_type: 'حضوری', place: 'پایگاه\nسالن ۲' })), 'مکان چندخطی از خط بعد');
     eq(cap({ class_type: 'خلاقانه', class_sub: '#چاپ_بنر', participants: 3000, place: 'میدان امام', link: '' }), head + '⭕️ نوع فعالیت: #خلاقانه #چاپ_بنر\n📄 موضوع: جنگ شناختی\n' +
       '📆 تاریخ انتشار: 1405/08/03\n👁 تعداد بازدید: 3000\n📢 بستر انتشار: میدان امام\n🔗 لینک پست: ندارد', 'کپشن خلاقانه');
@@ -561,14 +568,18 @@ function runTests() {
     // همه هشتگ‌های زیرشاخه معتبرند (بدون فاصله)
     Object.keys(CLASS_SUBS).forEach(function (t) { CLASS_SUBS[t].forEach(function (x) { if (x.charAt(0) === '#') ok(validHashtag_(x), 'هشتگ ' + x); }); });
     // قدم‌ها
-    eq(typeFlow_('حضوری').length + 2, 11, 'حضوری ۱۱ قدم');
-    eq(formFlow_({ class_type: 'مجازی' }).join(','), 'photos,class,subject,teacher,date,duration,participants,audience,platform,link', 'قدم‌های مجازی');
-    eq(formFlow_({ class_type: 'خلاقانه' }).join(','), 'photos,class,sub,subject,date,views,platform,link', 'قدم‌های خلاقانه');
-    eq(formFlow_({ class_type: 'تولیدات' }).join(','), 'photos,class,sub,teacher,subject', 'قدم‌های تولیدات');
-    eq(formFlow_({ class_type: 'توانمندسازی', class_sub: 'مجازی' }).length, 12, 'توانمندسازی مجازی ۱۲ قدم');
-    eq(stepNo_({ class_type: 'خلاقانه' }, 'views'), 'قدم ۶ از ۸', 'شماره قدم');
-    eq(stepNo_({}, 'class'), 'قدم ۲', 'قبل از انتخاب نوع، تعداد کل نامعلوم');
-    eq(stepNo_({ class_type: 'حضوری' }, 'minute'), 'قدم ۷ از ۱۱', 'زیرقدم دقیقه = قدم ساعت');
+    eq(formFlow_({}).join(',') + '|' + formFlow_({ target: 'عموم' }).join(','), 'photos,target|photos,target,class', 'قدم ۲ = نوع مخاطب ؛ عموم ← نوع کلاس');
+    eq(formFlow_({ class_type: 'حضوری' }).join(','), 'photos,target,class,operation,subject,teacher,date,hour,duration,participants,place', 'قدم‌های حضوری (۱۱ قدم، بدون پرسش مخاطب)');
+    eq(formFlow_({ class_type: 'مجازی' }).join(','), 'photos,target,class,subject,teacher,date,duration,participants,platform,link', 'قدم‌های مجازی');
+    eq(formFlow_({ class_type: 'خلاقانه' }).join(','), 'photos,target,class,sub,subject,date,views,platform,link', 'قدم‌های خلاقانه');
+    eq(formFlow_({ class_type: 'تولیدات' }).join(','), 'photos,target,class,sub,teacher,subject', 'قدم‌های تولیدات');
+    eq(formFlow_({ target: 'گردان', class_type: 'توانمندسازی', class_sub: 'حضوری' }).join(','), 'photos,target,sub,subject,teacher,date,hour,duration,participants,place', 'گردان حضوری: بدون نوع کلاس و نام عملیات (۱۰ قدم)');
+    eq(formFlow_({ target: 'گردان', class_type: 'توانمندسازی', class_sub: 'مجازی' }).length, 11, 'گردان مجازی ۱۱ قدم');
+    eq(stepNo_({ class_type: 'خلاقانه' }, 'views'), 'قدم ۷ از ۹', 'شماره قدم');
+    eq(stepNo_({}, 'target') + '|' + stepNo_({ target: 'عموم' }, 'class'), 'قدم ۲|قدم ۳', 'قبل از انتخاب نوع، تعداد کل نامعلوم');
+    eq(stepNo_({ class_type: 'حضوری' }, 'minute'), 'قدم ۸ از ۱۱', 'زیرقدم دقیقه = قدم ساعت');
+    eq([firstMissing_({ photos: [1] }), firstMissing_({ photos: [1], target: 'عموم' }), firstMissing_({ photos: [1], target: 'گردان', class_type: 'توانمندسازی' })].join(','), 'target,class,sub', 'بخش ناقص: مخاطب ← نوع ← حضوری/مجازی');
+    eq(prevStep_({ target: 'گردان', class_type: 'توانمندسازی' }, 'sub') + '|' + prevStep_({ class_type: 'حضوری' }, 'class'), 'target|target', 'بازگشت به نوع مخاطب');
     var d = { photos: [1], class_type: 'خلاقانه', class_sub: '#نمایشگاه', subject: 'x', event_year: 1405, event_month: 8, event_day: 1, participants: 5, place: 'y' };
     eq(firstMissing_(d), 'link', 'اولین بخش ناقص');
     d.link = ''; eq(firstMissing_(d), '', '«ندارد» یعنی کامل');

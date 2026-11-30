@@ -15,9 +15,14 @@ var ONLINE_PLATFORMS = ['ایتا', 'روبیکا', 'اسکای روم', 'سام
 var SOCIAL_PLATFORMS = ['اینستاگرام', 'ایتا', 'روبیکا', 'بله', 'تلگرام', 'آپارات']; // بستر انتشار «انتشار شبکه اجتماعی»
 var MAX_VIEWS = 10000000;
 
-var FLOW_INPERSON = ['operation', 'subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'audience', 'place'];
-var FLOW_ONLINE = ['subject', 'teacher', 'date', 'duration', 'participants', 'audience', 'platform', 'link'];
-var FLOW_EMPOWER_ONLINE = ['subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'audience', 'platform', 'link'];
+// قدم ۲ فرم «نوع مخاطب»: گردان ← نوع کلاس خودکار «توانمندسازی» (بعد حضوری یا مجازی) ؛ عموم ← یکی از این چهار نوع
+// «نوع مخاطبین» کپشن هم از همین انتخاب می‌آید و جداگانه پرسیده نمی‌شود (audienceFor_).
+var TARGETS = ['گردان', 'عموم'];
+var PUBLIC_TYPES = ['حضوری', 'مجازی', 'خلاقانه', 'تولیدات'];
+var FLOW_INPERSON = ['operation', 'subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'place'];
+var FLOW_EMPOWER_INPERSON = ['subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'place']; // گردان: بدون نام عملیات
+var FLOW_ONLINE = ['subject', 'teacher', 'date', 'duration', 'participants', 'platform', 'link'];
+var FLOW_EMPOWER_ONLINE = ['subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'platform', 'link'];
 var STEP_PARENT = { teacherNew: 'teacher', year: 'date', month: 'date', day: 'date', minute: 'hour' };
 
 function subLabel_(sub) { return String(sub || '').replace(/^#/, '').replace(/_/g, ' '); }
@@ -25,20 +30,38 @@ function hasSubs_(type) { return !!CLASS_SUBS[type]; }
 function validSub_(type, sub) { return !!CLASS_SUBS[type] && CLASS_SUBS[type].indexOf(String(sub || '')) !== -1; }
 function isOnlineClass_(type, sub) { return type === 'مجازی' || (type === 'توانمندسازی' && sub === 'مجازی'); }
 function isV2_(rep) { return String(cellToStr_(rep && rep.form_v) || '') === FORM_VERSION; }
+// «نوع مخاطبین» هر نوع: توانمندسازی ← گردان ؛ حضوری و مجازی ← عموم ؛ خلاقانه و تولیدات ← (در کپشن نیست)
+function audienceFor_(type) {
+  type = String(type || '').replace(/^#/, '');
+  return type === 'توانمندسازی' ? 'گردان' : type === 'حضوری' || type === 'مجازی' ? 'عموم' : '';
+}
+// نوع مخاطبِ انتخاب‌شده در فرم؛ برای گزارش بازیابی‌شده (اصلاحیه) از روی نوع کلاس
+function targetOf_(d) {
+  if (!d) return '';
+  if (TARGETS.indexOf(String(d.target || '')) !== -1) return d.target;
+  return d.class_type ? (d.class_type === 'توانمندسازی' ? 'گردان' : 'عموم') : '';
+}
 
 // قدم‌های بعد از «نوع کلاس/برنامه» برای هر نوع
 function typeFlow_(type, sub) {
   if (type === 'مجازی') return FLOW_ONLINE;
-  if (type === 'توانمندسازی') return ['sub'].concat(sub === 'مجازی' ? FLOW_EMPOWER_ONLINE : FLOW_INPERSON);
+  if (type === 'توانمندسازی') return ['sub'].concat(sub === 'مجازی' ? FLOW_EMPOWER_ONLINE : FLOW_EMPOWER_INPERSON);
   if (type === 'خلاقانه') return ['sub', 'subject', 'date', 'views', 'platform', 'link'];
   if (type === 'تولیدات') return ['sub', 'teacher', 'subject']; // تاریخ = روز ارسال (خودکار)
   return FLOW_INPERSON; // حضوری
 }
-function formFlow_(d) { return ['photos', 'class'].concat(d && d.class_type ? typeFlow_(d.class_type, d.class_sub) : []); }
+// قدم‌های فرم همکار: عکس ← نوع مخاطب ← (عموم: نوع کلاس) ← قدم‌های همان نوع
+function formFlow_(d) {
+  var t = targetOf_(d), f = ['photos', 'target'];
+  if (t === 'گردان') return f.concat(typeFlow_('توانمندسازی', d.class_sub)); // نوع کلاس خودکار: #توانمندسازی
+  if (t === 'عموم') return f.concat(['class'], PUBLIC_TYPES.indexOf(String(d.class_type || '')) !== -1 ? typeFlow_(d.class_type, d.class_sub) : []);
+  return f;
+}
 function stepFilled_(d, step) {
   switch (step) {
     case 'photos': return (d.photos || []).length > 0;
-    case 'class': return CFG.CLASS_TYPES.indexOf(String(d.class_type || '')) !== -1;
+    case 'target': return targetOf_(d) === 'گردان' ? d.class_type === 'توانمندسازی' : targetOf_(d) === 'عموم';
+    case 'class': return PUBLIC_TYPES.indexOf(String(d.class_type || '')) !== -1;
     case 'sub': return validSub_(d.class_type, d.class_sub);
     case 'operation': return d.operation_name !== undefined && d.operation_name !== null;
     case 'subject': return !!String(d.subject || '').trim();
@@ -55,7 +78,6 @@ function stepFilled_(d, step) {
 }
 function firstMissing_(d) {
   var f = formFlow_(d);
-  if (!d.class_type) return stepFilled_(d, 'photos') ? 'class' : 'photos';
   for (var i = 0; i < f.length; i++) if (!stepFilled_(d, f[i])) return f[i];
   return '';
 }
@@ -83,7 +105,7 @@ function faNum_(n) { return String(n).replace(/\d/g, function (c) { return '۰۱
 // برچسب هر بخش (دکمه‌های ویرایش همکار و پنل ادمین)
 function stepLabel_(type, step) {
   var L = {
-    photos: '📎 عکس و فایل‌ها', class: '⭕️ نوع کلاس/برنامه',
+    photos: '📎 عکس و فایل‌ها', target: '👥 نوع مخاطب', class: '⭕️ نوع کلاس/برنامه',
     sub: type === 'توانمندسازی' ? '🔀 حضوری یا مجازی' : type === 'تولیدات' ? '🎞 نوع محتوا' : '🎨 بخش خلاقانه',
     operation: '💢 نام عملیات', subject: type === 'تولیدات' ? '📄 موضوع محتوا' : '📄 موضوع',
     teacher: type === 'تولیدات' ? '👨‍🏫 تولید کننده' : '👨‍🏫 مدرس/سخنران',
@@ -135,13 +157,13 @@ function buildCaption_(f) {
       capLine_('👨‍🏫 مدرس یا سخنران', f.instructor_name), capLine_('📆 تاریخ برگزاری', date));
     if (t === 'توانمندسازی') L.push(capLine_('⏰ ساعت برگزاری', f.event_time));
     L.push(capLine_('⏳ مدت زمان برگزاری', f.duration_min + ' دقیقه'), capLine_('🚻 تعداد نفرات شرکت کننده', f.participants + ' نفر'),
-      capLine_('👥 نوع مخاطبین', '#' + f.audience), capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link));
-  } else { // حضوری و توانمندسازی حضوری
-    L.push(capLine_('⭕️ نوع کلاس/ برنامه', t === 'توانمندسازی' ? '#توانمندسازی (حضوری)' : '#' + t),
-      capLine_('💢 نام عملیات', f.operation_name || 'ندارد'), capLine_('📄 موضوع', f.subject),
-      capLine_('👨‍🏫 مدرس یا سخنران', f.instructor_name), capLine_('📆 تاریخ برگزاری', date),
+      capLine_('👥 نوع مخاطبین', '#' + (f.audience || audienceFor_(t))), capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link));
+  } else { // حضوری و توانمندسازی حضوری (گردان: بدون نام عملیات)
+    L.push(capLine_('⭕️ نوع کلاس/ برنامه', t === 'توانمندسازی' ? '#توانمندسازی (حضوری)' : '#' + t));
+    if (t !== 'توانمندسازی') L.push(capLine_('💢 نام عملیات', f.operation_name || 'ندارد'));
+    L.push(capLine_('📄 موضوع', f.subject), capLine_('👨‍🏫 مدرس یا سخنران', f.instructor_name), capLine_('📆 تاریخ برگزاری', date),
       capLine_('⏰ ساعت برگزاری', f.event_time), capLine_('⏳ مدت زمان برگزاری', f.duration_min + ' دقیقه'),
-      capLine_('🚻 تعداد نفرات شرکت کننده', f.participants + ' نفر'), capLine_('👥 نوع مخاطبین', '#' + f.audience),
+      capLine_('🚻 تعداد نفرات شرکت کننده', f.participants + ' نفر'), capLine_('👥 نوع مخاطبین', '#' + (f.audience || audienceFor_(t))),
       capLine_('🏫 بستر / مکان برگزاری', f.place));
   }
   return L.join('\n');
@@ -181,7 +203,9 @@ function captionFields_(src, cityHashtag, publishJalali) {
   };
 }
 function captionFromData_(data, cityHashtag, publishJalali) { // فرم همکار (همیشه قالب تازه)
-  return buildCaption_(captionFields_(data, cityHashtag, publishJalali));
+  var f = captionFields_(data, cityHashtag, publishJalali);
+  f.audience = audienceFor_(data.class_type); // نوع مخاطب = همان انتخاب قدم ۲ (گردان / عموم)
+  return buildCaption_(f);
 }
 function captionFromReport_(rep, publishJalali) {
   var city = getCityById_(rep.city_id), f = captionFields_(rep, city ? city.hashtag : '', publishJalali);

@@ -17,7 +17,7 @@ const answer = calls => { const a = calls.filter(c => c.method === 'answerCallba
 const errs = () => env.sheets.Logs.data.filter(r => r[1] === 'error').map(r => r.slice(2, 4).join(':'));
 function submit(subject) { // گزارش «تولیدات» (کوتاه‌ترین فرم)
   delete env.cache.rl_700; C.clearSession_(700, 700); msg('📝 ارسال گزارش');
-  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd', 700); cb('ct:4', 700); cb('sb:2', 700); cb('tn', 700); msg('حامد کمال'); msg(subject);
+  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd', 700); cb('ag:1', 700); cb('cu:3', 700); cb('sb:2', 700); cb('tn', 700); msg('حامد کمال'); msg(subject);
   cb('ps', 700);
   return Math.max(...C.readTable_('Reports').map(r => +r.report_id));
 }

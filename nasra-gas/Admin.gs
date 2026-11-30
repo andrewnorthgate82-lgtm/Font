@@ -208,7 +208,7 @@ function handleAdminCb_(cb, s, data) {
     var nt1 = CFG.CLASS_TYPES[num_(b)], sb1 = nt1 && CLASS_SUBS[nt1] ? CLASS_SUBS[nt1][num_(c)] : null, rp1 = getReport_(num_(a));
     if (!sb1 || !rp1 || rp1.status !== 'approved') { tgAnswerCb_(cb.id, 'گزینه نامعتبر است.', true); return; }
     tgAnswerCb_(cb.id, 'در حال ویرایش پست کانال…');
-    var res1 = applyReportEdit_(num_(a), { class_type: nt1, class_sub: sb1 });
+    var res1 = applyReportEdit_(num_(a), { class_type: nt1, class_sub: sb1, audience: audienceFor_(nt1) }); // نوع مخاطب همراه نوع
     tgSend_(chatId, res1.ok ? '✅ کپشن پست کانال به‌روز شد.' + (res1.warn ? '\n⚠️ ' + res1.warn : '') + '\nاگر بخشی از کپشن تازه خالی مانده، از «✏️ ویرایش کپشن» تکمیلش کنید.' : '⚠️ ' + res1.msg);
     showReportCard_(chatId, num_(a), 0);
     return;
@@ -522,7 +522,8 @@ function reportSummaryLines_(rep) {
     'برگزاری: ' + String(cellToStr_(rep.event_jalali)) + ' ساعت ' + String(cellToStr_(rep.event_time)) + ' — ' + rep.duration_min + ' دقیقه',
     'تعداد: ' + rep.participants + ' نفر'
   ];
-  var type = String(rep.class_type || ''), flow = typeFlow_(type, rep.class_sub), out = ['نوع: ' + classFullLabel_(type, rep.class_sub)];
+  var type = String(rep.class_type || ''), flow = typeFlow_(type, rep.class_sub), aud = String(rep.audience || audienceFor_(type));
+  var out = ['نوع: ' + classFullLabel_(type, rep.class_sub) + (aud ? ' — مخاطب: ' + aud : '')];
   function lbl(st) { return stepLabel_(type, st).replace(/^\S+\s/, ''); } // بدون ایموجی
   flow.forEach(function (st) {
     var v = { operation: rep.operation_name || 'ندارد', subject: rep.subject, teacher: rep.instructor_name,
@@ -597,7 +598,7 @@ function reportPatchFor_(rep, field, raw, adminTg) {
     opts = field === 'class' ? CFG.CLASS_TYPES : field === 'audience' ? CFG.AUDIENCES : CFG.DURATIONS_MIN;
     var v = opts[num_(raw)];
     if (v === undefined) return { error: 'گزینه نامعتبر است.' };
-    if (field === 'class') return { patch: isV2_(rep) ? { class_type: v, class_sub: '' } : { class_type: v } }; // نوع‌های زیرشاخه‌دار از مسیر A:rw
+    if (field === 'class') return { patch: isV2_(rep) ? { class_type: v, class_sub: '', audience: audienceFor_(v) } : { class_type: v } }; // نوع‌های زیرشاخه‌دار از مسیر A:rw
     if (field === 'audience') return { patch: { audience: v } };
     return { patch: { duration_min: v } };
   }

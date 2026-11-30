@@ -6,7 +6,7 @@ C.appendRow_('Admins', { telegram_id: '500', full_name: 'ادمین', role: 'sup
 C.appendRow_('Users', { user_id: '1', telegram_id: '700', phone: '0913', full_name: 'همکار', city_id: '29', role: 'employee', status: 'approved', position: 'مسئول نسرا خواهر' });
 C.setSetting_('review_group_id', '-100500', ''); C.setSetting_('channel_id', '-100600', ''); C.setSetting_('setup_done', '1', '');
 C.bustCache_();
-let uid = 1, mid = 1, pass = 0, fail = 0;
+let uid = 1, mid = 1, pass = 0, fail = 0, n0 = 0;
 function ok(c, m) { if (c) pass++; else { fail++; console.log('❌ ' + m); } }
 function post(u) { u.update_id = uid++; C.doPost({ parameter: { key: 'K' }, postData: { contents: JSON.stringify(u) } }); }
 function msg(text, extra) { post({ message: Object.assign({ message_id: mid++, from: { id: 700, first_name: 'x' }, chat: { id: 700, type: 'private' }, date: 1 }, text === null ? {} : { text }, extra || {}) }); }
@@ -24,45 +24,47 @@ function approveLast() {
 }
 
 // ---------- حضوری ----------
-start(); ok(/قدم ۲ — نوع کلاس/.test(lastText()), 'قدم ۲ بدون تعداد کل: ' + lastText().slice(0, 30));
-cb('ct:0'); ok(/^قدم ۳ از ۱۱ — نام عملیات/.test(lastText()), 'حضوری قدم ۳ از ۱۱');
-msg('بصیرت'); cb('sj:0'); cb('tn'); msg('حامد کمال'); cb('dq:-1'); cb('th:18'); cb('tm:30'); cb('du:60'); msg('۴۰'); cb('au:0');
+start(); ok(/^قدم ۲ — نوع مخاطب/.test(lastText()) && kb().slice(0, 2).join('|') === 'ag:0=گردان|ag:1=عموم', 'قدم ۲ نوع مخاطب: ' + lastText().slice(0, 30) + ' ' + kb().join('|'));
+cb('ag:1'); ok(/^قدم ۳ — نوع کلاس/.test(lastText()) && kb().filter(x => x.startsWith('cu:')).join('|') === 'cu:0=حضوری|cu:1=مجازی|cu:2=خلاقانه|cu:3=تولیدات', 'عموم ← چهار نوع: ' + kb().join('|'));
+cb('cu:0'); ok(/^قدم ۴ از ۱۱ — نام عملیات/.test(lastText()), 'حضوری قدم ۴ از ۱۱');
+msg('بصیرت'); cb('sj:0'); cb('tn'); msg('حامد کمال'); cb('dq:-1'); cb('th:18'); cb('tm:30'); cb('du:60'); msg('۴۰');
 ok(/^قدم ۱۱ از ۱۱ — بستر \/ مکان/.test(lastText()), 'قدم ۱۱ مکان');
 msg('مسجد جامع\nسالن اجتماعات'); ok(st().state === 'form:preview', 'حضوری ← پیش‌نمایش');
 cb('ps'); let a = approveLast();
-ok(a.caption.startsWith('📅 تاریخ درج در کانال: ') && a.caption.includes('⭕️ نوع کلاس/ برنامه: #حضوری\n💢 نام عملیات: بصیرت') && a.caption.includes('🏫 بستر / مکان برگزاری:\nمسجد جامع\nسالن اجتماعات') && a.caption.includes('📍 ناحیه برگزار کننده: #نجف_آباد'), 'کپشن کانال حضوری:\n' + a.caption);
-ok(a.rep.form_v === '2' && a.rep.class_sub === '' && a.rep.link === '', 'ردیف حضوری form_v=2');
+ok(a.caption.startsWith('📅 تاریخ درج در کانال: ') && a.caption.includes('⭕️ نوع کلاس/ برنامه: #حضوری\n💢 نام عملیات: بصیرت') && a.caption.includes('🏫 بستر / مکان برگزاری:\nمسجد جامع\nسالن اجتماعات') && a.caption.includes('📍 ناحیه برگزار کننده: #نجف_آباد') && a.caption.includes('👥 نوع مخاطبین: #عموم'), 'کپشن کانال حضوری:\n' + a.caption);
+ok(a.rep.form_v === '2' && a.rep.class_sub === '' && a.rep.link === '' && a.rep.audience === 'عموم', 'ردیف حضوری form_v=2، مخاطب عموم');
 
 // ---------- مجازی ----------
-start(); cb('ct:1'); ok(/^قدم ۳ از ۱۰ — موضوع/.test(lastText()), 'مجازی قدم ۳ از ۱۰ موضوع');
+start(); cb('ag:1'); cb('cu:1'); ok(/^قدم ۴ از ۱۰ — موضوع/.test(lastText()), 'مجازی قدم ۴ از ۱۰ موضوع');
 cb('sj:2'); cb('tn'); msg('زهرا احمدی'); cb('dq:0');
-ok(/^قدم ۶ از ۱۰ — مدت/.test(lastText()), 'مجازی بدون ساعت ← مدت: ' + lastText().slice(0, 25));
-cb('du:90'); msg('120'); cb('au:1');
+ok(/^قدم ۷ از ۱۰ — مدت/.test(lastText()), 'مجازی بدون ساعت ← مدت: ' + lastText().slice(0, 25));
+cb('du:90'); msg('120');
 ok(kb().filter(x => x.startsWith('pf:')).join('|') === 'pf:0=ایتا|pf:1=روبیکا|pf:2=اسکای روم|pf:3=سامانه نسرا|pf:4=اینستاگرام|pf:5=بله', 'دکمه‌های بستر برگزاری به ترتیب: ' + kb().join('|'));
 cb('pf:2'); ok(/لینک برگزاری/.test(lastText()) && kb().includes('lk0=ندارد'), 'قدم لینک');
 msg('سلام'); ok(st().state === 'form:link' && /معتبر نیست/.test(lastText()), 'لینک نامعتبر رد شد');
 msg('https://www.skyroom.online/ch/nasra/room1'); ok(st().state === 'form:preview', 'مجازی ← پیش‌نمایش');
 cb('ps'); a = approveLast();
-ok(a.caption.includes('⭕️ نوع کلاس: #مجازی') && a.caption.includes('💻 بستر برگزاری: اسکای روم') && a.caption.endsWith('🔗 لینک برگزاری: https://www.skyroom.online/ch/nasra/room1') && !a.caption.includes('ساعت') && !a.caption.includes('عملیات'), 'کپشن مجازی:\n' + a.caption);
+ok(a.caption.includes('⭕️ نوع کلاس: #مجازی') && a.caption.includes('💻 بستر برگزاری: اسکای روم') && a.caption.endsWith('🔗 لینک برگزاری: https://www.skyroom.online/ch/nasra/room1') && !a.caption.includes('ساعت') && !a.caption.includes('عملیات') && a.caption.includes('👥 نوع مخاطبین: #عموم'), 'کپشن مجازی:\n' + a.caption);
 ok(a.rep.event_time === '' && a.rep.operation_name === '', 'ستون‌های غیرمرتبط خالی');
 
-// ---------- توانمندسازی مجازی ----------
-start(); cb('ct:2'); ok(/^قدم ۳ از ۱۲ — کلاس توانمندسازی حضوری/.test(lastText()) && kb().includes('sb:1=مجازی'), 'توانمندسازی: حضوری یا مجازی');
-cb('sb:1'); ok(/^قدم ۴ از ۱۲ — موضوع/.test(lastText()), 'توانمندسازی مجازی ← موضوع');
-cb('sj:1'); cb('tn'); msg('حامد کمال'); cb('dq:0'); cb('th:20'); cb('tm:00'); cb('du:120'); msg('25'); cb('au:1'); msg('ایتا'); cb('lk0');
+// ---------- گردان ← توانمندسازی مجازی ----------
+start(); cb('ag:0'); ok(st().data.class_type === 'توانمندسازی' && /^قدم ۳ از \S+ — نوع کلاس: #توانمندسازی\nکلاس توانمندسازی حضوری برگزار شد یا مجازی؟/.test(lastText()) && kb().filter(x => x.startsWith('sb:')).join('|') === 'sb:0=حضوری|sb:1=مجازی', 'گردان ← نوع کلاس خودکار توانمندسازی + حضوری/مجازی: ' + JSON.stringify(lastText()) + kb().join('|') + st().data.class_type);
+cb('sb:1'); ok(/^قدم ۴ از ۱۱ — موضوع/.test(lastText()), 'توانمندسازی مجازی ← موضوع');
+cb('sj:1'); cb('tn'); msg('حامد کمال'); cb('dq:0'); cb('th:20'); cb('tm:00'); cb('du:120'); msg('25');
+ok(st().state === 'form:platform', 'بعد از تعداد ← مستقیم بستر (مخاطب پرسیده نمی‌شود)');
+msg('ایتا'); cb('lk0');
 ok(st().state === 'form:preview', 'توانمندسازی مجازی ← پیش‌نمایش');
-// تغییر حضوری/مجازی از پیش‌نمایش: فقط بخش‌های تازه پرسیده شود
-cb('pe'); ok(kb().some(x => x.startsWith('ef:sub=')) && kb().some(x => x.startsWith('ef:link=')) && !kb().some(x => x.startsWith('ef:operation')), 'دکمه‌های ویرایش همین نوع');
-cb('ef:sub'); cb('sb:0'); ok(st().state === 'form:operation', 'به حضوری ← اول نام عملیات (ناقص)');
-cb('op0'); ok(st().state === 'form:place', 'بعد مکان (ناقص)؛ بقیه حفظ شد');
+// تغییر حضوری/مجازی از پیش‌نمایش: فقط بخش‌های تازه پرسیده شود (گردان: بدون نام عملیات)
+cb('pe'); ok(kb().some(x => x.startsWith('ef:target=')) && kb().some(x => x.startsWith('ef:sub=')) && kb().some(x => x.startsWith('ef:link=')) && !kb().some(x => /^ef:(operation|class|audience)=/.test(x)), 'دکمه‌های ویرایش همین نوع: ' + kb().join(' '));
+cb('ef:sub'); cb('sb:0'); ok(st().state === 'form:place', 'به حضوری ← فقط مکان (ناقص)؛ نام عملیات پرسیده نمی‌شود');
 msg('پایگاه شهید فهمیده'); ok(st().state === 'form:preview', 'دوباره پیش‌نمایش');
 cb('ps'); a = approveLast();
-ok(a.caption.includes('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)') && a.caption.includes('⏰ ساعت برگزاری: 20:00') && a.caption.includes('🏫 بستر / مکان برگزاری: پایگاه شهید فهمیده') && !a.caption.includes('لینک'), 'کپشن توانمندسازی حضوری:\n' + a.caption);
-ok(a.rep.class_sub === 'حضوری' && a.rep.link === '', 'ردیف توانمندسازی');
+ok(a.caption.includes('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)\n📄 موضوع') && !a.caption.includes('عملیات') && a.caption.includes('⏰ ساعت برگزاری: 20:00') && a.caption.includes('👥 نوع مخاطبین: #گردان') && a.caption.includes('🏫 بستر / مکان برگزاری: پایگاه شهید فهمیده') && !a.caption.includes('لینک'), 'کپشن توانمندسازی حضوری:\n' + a.caption);
+ok(a.rep.class_type === 'توانمندسازی' && a.rep.class_sub === 'حضوری' && a.rep.link === '' && a.rep.operation_name === '' && a.rep.audience === 'گردان', 'ردیف توانمندسازی (مخاطب گردان)');
 
 // ---------- خلاقانه ----------
-start(); cb('ct:3'); ok(/^قدم ۳ از ۸ — فعالیت خلاقانه/.test(lastText()) && kb().includes('sb:0=انتشار شبکه اجتماعی') && kb().includes('sb:2=بروشور') && kb().includes('sb:6=صدا و سیما'), 'هفت بخش خلاقانه: ' + kb().join(' '));
-cb('sb:0'); cb('sj:3'); ok(/^قدم ۵ از ۸ — تاریخ انتشار/.test(lastText()), 'تاریخ انتشار');
+start(); cb('ag:1'); cb('cu:2'); ok(/^قدم ۴ از ۹ — فعالیت خلاقانه/.test(lastText()) && kb().includes('sb:0=انتشار شبکه اجتماعی') && kb().includes('sb:2=بروشور') && kb().includes('sb:6=صدا و سیما'), 'هفت بخش خلاقانه: ' + kb().join(' '));
+cb('sb:0'); cb('sj:3'); ok(/^قدم ۶ از ۹ — تاریخ انتشار/.test(lastText()), 'تاریخ انتشار');
 cb('dq:-2'); ok(/تعداد بازدید/.test(lastText()), 'تعداد بازدید');
 msg('۱۲٬۵۰۰'); ok(st().data.participants === 12500, 'عدد با جداکننده فارسی');
 ok(kb().includes('pf:0=اینستاگرام'), 'شبکه‌های اجتماعی');
@@ -73,30 +75,36 @@ cb('ps'); a = approveLast();
 ok(a.caption.includes('⭕️ نوع فعالیت: #خلاقانه #چاپ_بنر') && a.caption.includes('👁 تعداد بازدید: 12500') && a.caption.includes('📢 بستر انتشار: اینستاگرام') && a.caption.includes('🔗 لینک پست: https://instagram.com/p/xyz') && !a.caption.includes('مدرس'), 'کپشن خلاقانه:\n' + a.caption);
 
 // ---------- تولیدات ----------
-start(); cb('ct:4'); ok(/^قدم ۳ از ۵ — نوع محتوا/.test(lastText()) && kb().includes('sb:0=صفحه word') && kb().includes('sb:6=سایر'), 'نوع محتوا');
-cb('sb:3'); ok(/^قدم ۴ از ۵ — تولید کننده/.test(lastText()) && kb().some(x => /=حامد کمال$/.test(x)) && kb().includes('tn=➕ تولید کننده جدید'), 'فهرست مدرسان برای تولید کننده');
+start(); cb('ag:1'); cb('cu:3'); ok(/^قدم ۴ از ۶ — نوع محتوا/.test(lastText()) && kb().includes('sb:0=صفحه word') && kb().includes('sb:6=سایر'), 'نوع محتوا');
+cb('sb:3'); ok(/^قدم ۵ از ۶ — تولید کننده/.test(lastText()) && kb().some(x => /=حامد کمال$/.test(x)) && kb().includes('tn=➕ تولید کننده جدید'), 'فهرست مدرسان برای تولید کننده');
 const te = kb().find(x => /=حامد کمال$/.test(x)).split('=')[0]; cb(te);
-ok(/^قدم ۵ از ۵ — موضوع محتوا/.test(lastText()), 'موضوع محتوا');
+ok(/^قدم ۶ از ۶ — موضوع محتوا/.test(lastText()), 'موضوع محتوا');
 msg('سواد رسانه برای والدین'); ok(st().state === 'form:preview', 'تولیدات ← پیش‌نمایش (بدون تاریخ)');
 cb('ps'); a = approveLast();
 ok(a.caption.includes('⭕️ نوع فعالیت: #تولیدات\n👨‍🏫 تولید کننده: حامد کمال\n📄 موضوع محتوا: سواد رسانه برای والدین\n🎞 نوع محتوا: #موشن_گرافیک') && a.caption.includes('🗓 ماه: #'), 'کپشن تولیدات:\n' + a.caption);
 ok(+a.rep.event_year > 1400 && a.rep.participants === '' && a.rep.audience === '', 'تولیدات: تاریخ = روز ارسال');
 
 // ---------- تغییر نوع از پیش‌نمایش: مجازی ← خلاقانه ----------
-start(); cb('ct:1'); cb('sj:0'); const te2 = kb().find(x => /=حامد کمال$/.test(x)).split('=')[0]; cb(te2); cb('dq:0'); cb('du:30'); msg('10'); cb('au:0'); cb('pf:1'); cb('lk0');
+start(); cb('ag:1'); cb('cu:1'); cb('sj:0'); const te2 = kb().find(x => /=حامد کمال$/.test(x)).split('=')[0]; cb(te2); cb('dq:0'); cb('du:30'); msg('10'); cb('pf:1'); cb('lk0');
 ok(st().state === 'form:preview', 'مجازی آماده');
-cb('pe'); cb('ef:class'); cb('ct:3'); ok(st().state === 'form:sub', 'نوع عوض شد ← زیرشاخه');
+cb('pe'); cb('ef:class'); cb('cu:2'); ok(st().state === 'form:sub', 'نوع عوض شد ← زیرشاخه');
 cb('sb:4'); ok(st().state === 'form:date', 'موضوع حفظ شد ← تاریخ انتشار (پاک شده بود)');
 cb('dq:0'); msg('800'); ok(st().state === 'form:platform' && !kb().some(x => x.startsWith('pf:')), 'نمایشگاه: بستر فقط نوشتنی');
 msg('نمایشگاه کتاب نجف آباد'); ok(st().state === 'form:link', 'لینک');
 cb('lk0'); ok(st().state === 'form:preview', 'پیش‌نمایش');
 const prevCap = env.tgCalls.filter(c => c.p.chat_id == 700 && (c.p.caption || (c.p.media && c.p.media[0].caption))).pop();
 const pc = prevCap.p.caption || prevCap.p.media[0].caption;
-ok(pc.includes('#خلاقانه #نمایشگاه') && !pc.includes('مدرس') && !pc.includes('مدت'), 'پیش‌نمایش فقط بخش‌های خلاقانه:\n' + pc);
+ok(pc.includes('#خلاقانه #نمایشگاه') && !pc.includes('مدرس') && !pc.includes('مدت') && !pc.includes('مخاطب'), 'پیش‌نمایش فقط بخش‌های خلاقانه:\n' + pc);
+// تغییر نوع مخاطب از پیش‌نمایش: عموم ← گردان ← نوع کلاس خودکار توانمندسازی و پرسیدن حضوری/مجازی
+cb('pe'); cb('ef:target'); ok(st().state === 'form:target', 'ویرایش نوع مخاطب');
+cb('ag:1'); ok(st().state === 'form:preview' && st().data.class_type === 'خلاقانه', 'همان مخاطب ← بدون تغییر، پیش‌نمایش');
+cb('pe'); cb('ef:target'); cb('ag:0'); ok(st().state === 'form:sub' && st().data.class_type === 'توانمندسازی' && !st().data.class_sub && st().data.subject === 'سواد رسانه عمومی', 'گردان ← توانمندسازی، موضوع حفظ شد، حضوری/مجازی پرسیده می‌شود');
+n0 = env.tgCalls.length; cb('cu:0'); ok(st().state === 'form:sub' && /فعال نیست/.test(JSON.stringify(env.tgCalls.slice(n0))), 'دکمه نوع کلاس در گردان کهنه است');
 cb('cx');
 
 // ---------- دکمه کهنه ----------
-let n = env.tgCalls.length; cb('sb:1'); const an = env.tgCalls.slice(n).find(c => c.method === 'answerCallbackQuery');
+let n = env.tgCalls.length; cb('ct:0'); ok(st().state !== 'form:class', 'دکمه نوع قدیمی (ct) اثری ندارد');
+n = env.tgCalls.length; cb('sb:1'); const an = env.tgCalls.slice(n).find(c => c.method === 'answerCallbackQuery');
 ok(an && /فعال نیست/.test(an.p.text), 'دکمه کهنه بعد از انصراف');
 
 // ---------- اصلاحیه گزارش قدیمی (پیش از کپشن‌های جداگانه) ----------

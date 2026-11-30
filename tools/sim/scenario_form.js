@@ -1,4 +1,4 @@
-// سناریو: قدم ۱ (متن تازه)، قدم ۴ (پیشنهاد موضوع یا نوشتن)، مدرس جدید با قانون نام
+// سناریو: قدم ۱ (متن تازه)، قدم ۵ (پیشنهاد موضوع یا نوشتن)، مدرس جدید با قانون نام
 const { makeEnv } = require('./stubs');
 const env = makeEnv(), C = env.ctx;
 C.setup(); C.installPhase4(); env.props.GAS_KEY = 'K';
@@ -18,16 +18,16 @@ const st = () => C.getSession_(700, 700);
 let n = env.tgCalls.length; msg(700, { text: '📝 ارسال گزارش' });
 ok(texts(since(n)).includes('۱ تا ۵ عکس از برنامه را بفرستید (تکی یا آلبوم). حتماً بنر نماد نسرا به همراه موضوع و تاریخ در تصاویر باشد.\n🎞 برای «تولیدات»') && texts(since(n)).includes('\n\nوقتی تمام شد دکمه «✅ پایان ارسال» را بزنید.'), 'متن قدم ۱: ' + texts(since(n)));
 msg(700, { photo: [{ file_id: 'a', file_unique_id: 'ua' }] });
-cb(700, 'pd'); cb(700, 'ct:0'); n = env.tgCalls.length; cb(700, 'op0');
+cb(700, 'pd'); cb(700, 'ag:1'); cb(700, 'cu:0'); n = env.tgCalls.length; cb(700, 'op0');
 let k = kbData(since(n));
-ok(/قدم ۴/.test(texts(since(n))) && k.includes('sj:0=سواد رسانه عمومی') && k.includes('sj:5=آموزش نرم افزارهای موبایلی') && k.includes('bk='), 'قدم ۴ با ۶ پیشنهاد + بازگشت: ' + k);
+ok(/قدم ۵/.test(texts(since(n))) && k.includes('sj:0=سواد رسانه عمومی') && k.includes('sj:5=آموزش نرم افزارهای موبایلی') && k.includes('bk='), 'قدم ۵ با ۶ پیشنهاد + بازگشت: ' + k);
 n = env.tgCalls.length; cb(700, 'sj:2');
 ok(st().data.subject === 'جنگ شناختی' && st().state === 'form:teacher', 'انتخاب پیشنهاد ← قدم ۵');
-ok(since(n).some(c => c.method === 'editMessageText' && /قدم ۵/.test(c.p.text)), 'همان پیام ویرایش شد');
+ok(since(n).some(c => c.method === 'editMessageText' && /قدم ۶/.test(c.p.text)), 'همان پیام ویرایش شد');
 n = env.tgCalls.length; cb(700, 'sj:1'); const a = since(n).find(c => c.method === 'answerCallbackQuery');
 ok(a && /فعال نیست/.test(a.p.text) && st().data.subject === 'جنگ شناختی', 'دکمه کهنه موضوع اثری ندارد');
-// بازگشت به قدم ۴ و نوشتن موضوع دلخواه
-cb(700, 'bk'); ok(st().state === 'form:subject', 'بازگشت به قدم ۴');
+// بازگشت به قدم ۵ و نوشتن موضوع دلخواه
+cb(700, 'bk'); ok(st().state === 'form:subject', 'بازگشت به قدم ۵');
 msg(700, { text: 'کارگاه سواد رسانه ویژه والدین' });
 ok(st().data.subject === 'کارگاه سواد رسانه ویژه والدین' && st().state === 'form:teacher', 'موضوع دلخواه نوشتنی هم پذیرفته می‌شود');
 n = env.tgCalls.length; cb(700, 'tn');

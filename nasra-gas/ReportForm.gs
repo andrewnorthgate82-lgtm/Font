@@ -63,12 +63,16 @@ function resetTypeFields_(d) {
     'participants', 'audience', 'place', 'link', 'tmpY', 'tmpM'].forEach(function (k) { delete d[k]; });
 }
 // تولیدات قدم تاریخ ندارد: تاریخ = روز ارسال (برای دوره گزارش، ماه کپشن و فایل اکسل)
+// نوع مخاطبین پرسیده نمی‌شود: توانمندسازی ← گردان ، حضوری و مجازی ← عموم
 function fillAutoFields_(d) {
+  if (d.class_type) d.audience = audienceFor_(d.class_type);
   if (d.class_type && formFlow_(d).indexOf('date') === -1 && !(num_(d.event_year) > 0)) {
     var t = todayJalali_();
     d.event_year = t.jy; d.event_month = t.jm; d.event_day = t.jd;
   }
 }
+// قدم ۲: «گردان» (← توانمندسازی) یا «عموم» (← حضوری، مجازی، خلاقانه، تولیدات)
+function targetRows_() { return [TARGETS.map(function (t, idx) { return btn_(t, 'ag:' + idx); })]; }
 function rowsOf_(labels, prefix, perRow) {
   var rows = [], row = [];
   labels.forEach(function (l, i) { row.push(btn_(l, prefix + i)); if (row.length === perRow) { rows.push(row); row = []; } });
@@ -87,9 +91,10 @@ function showStep_(chatId, tg, s, step, editId) {
     saveSession_(chatId, tg, s);
     return;
   }
-  if (step === 'class') {
-    text = TXT.ASK_CLASS; rows = [];
-    CFG.CLASS_TYPES.forEach(function (ct, idx) { rows.push([btn_(ct, 'ct:' + idx)]); });
+  if (step === 'target') {
+    text = TXT.ASK_TARGET; rows = targetRows_();
+  } else if (step === 'class') {
+    text = TXT.ASK_CLASS; rows = rowsOf_(PUBLIC_TYPES, 'cu:', 2);
   } else if (step === 'sub') {
     var subs = (CLASS_SUBS[type] || []).map(subLabel_);
     text = type === 'توانمندسازی' ? TXT.ASK_SUB_EMPOWER : type === 'تولیدات' ? TXT.ASK_SUB_PRODUCT : TXT.ASK_SUB_CREATIVE;
@@ -139,9 +144,6 @@ function showStep_(chatId, tg, s, step, editId) {
     text = TXT.ASK_PARTICIPANTS; rows = [];
   } else if (step === 'views') {
     text = TXT.ASK_VIEWS; rows = [];
-  } else if (step === 'audience') {
-    text = TXT.ASK_AUDIENCE;
-    rows = [CFG.AUDIENCES.map(function (a, idx) { return btn_(a, 'au:' + idx); })];
   } else if (step === 'place') {
     text = TXT.ASK_PLACE; rows = [];
   } else if (step === 'platform') {
@@ -289,7 +291,7 @@ function handleFormText_(msg, s) {
     goNext_(chatId, tg, s, 'link', 0);
   } else if (step === 'photos') {
     tgSend_(chatId, 'عکس، ویدیو یا فایل را بفرستید یا روی «✅ پایان ارسال» بزنید.');
-  } else { // قدم‌های دکمه‌ای: نوع، زیرشاخه، مدرس، تاریخ، ساعت، مدت، مخاطب، پیش‌نمایش
+  } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، زیرشاخه، مدرس، تاریخ، ساعت، مدت، پیش‌نمایش
     tgSend_(chatId, 'لطفاً در این قدم از دکمه‌ها استفاده کنید 🙏');
   }
 }
@@ -334,9 +336,18 @@ function handleFormCb_(cb, s, data) {
     saveSession_(chatId, tg, s);
     return;
   }
-  if (p === 'ct') {
-    var nt = /^\d+$/.test(String(v)) ? CFG.CLASS_TYPES[num_(v)] : null;
-    if (step !== 'class' || !nt) { stale(); return; }
+  if (p === 'ag') { // نوع مخاطب: گردان ← نوع کلاس خودکار «توانمندسازی» ؛ عموم ← انتخاب نوع کلاس
+    var ag = /^\d+$/.test(String(v)) ? TARGETS[num_(v)] : null;
+    if (step !== 'target' || !ag) { stale(); return; }
+    if (ag !== targetOf_(d)) { resetTypeFields_(d); delete d.class_type; } // مخاطب عوض شد: نوع و بخش‌های وابسته دوباره پرسیده می‌شوند
+    d.target = ag;
+    if (ag === 'گردان') d.class_type = 'توانمندسازی';
+    saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, ag === 'گردان' ? 'نوع کلاس: #توانمندسازی' : ag);
+    goNext_(chatId, tg, s, 'target', mid); return;
+  }
+  if (p === 'cu') { // نوع کلاس برای «عموم»
+    var nt = /^\d+$/.test(String(v)) ? PUBLIC_TYPES[num_(v)] : null;
+    if (step !== 'class' || !nt || targetOf_(d) !== 'عموم') { stale(); return; }
     if (nt !== d.class_type) resetTypeFields_(d); // نوع عوض شد: بخش‌های وابسته به نوع دوباره پرسیده می‌شوند
     d.class_type = nt; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id);
     goNext_(chatId, tg, s, 'class', mid); return;
@@ -392,11 +403,6 @@ function handleFormCb_(cb, s, data) {
     saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'hour', mid); return;
   }
   if (p === 'du') { if (step !== 'duration') { stale(); return; } d.duration_min = num_(v); saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'duration', mid); return; }
-  if (p === 'au') {
-    var au = CFG.AUDIENCES[num_(v)];
-    if (step !== 'audience' || !au) { stale(); return; }
-    d.audience = au; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'audience', mid); return;
-  }
   if (p === 'pf') {
     var pf = /^\d+$/.test(String(v)) ? platformOptions_(d)[num_(v)] : null;
     if (step !== 'platform' || !pf) { stale(); return; }
@@ -450,7 +456,7 @@ function submitReport_(cb, s, u) {
     event_year: d.event_year, event_month: d.event_month, event_day: d.event_day,
     event_time: has('hour') ? d.event_time : '', duration_min: has('duration') ? d.duration_min : '',
     participants: has('participants') || has('views') ? d.participants : '',
-    audience: has('audience') ? d.audience : '', place: has('place') || has('platform') ? d.place : '',
+    audience: audienceFor_(d.class_type), place: has('place') || has('platform') ? d.place : '',
     link: has('link') ? d.link || '' : '', form_v: FORM_VERSION,
     publish_jalali: '', published_caption: '', channel_message_ids: '[]',
     review_chat_id: '', review_album_ids: '[]', review_info_id: '',

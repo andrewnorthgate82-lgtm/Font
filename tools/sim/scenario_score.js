@@ -23,7 +23,7 @@ function info(rid) {
 }
 function submit(type) { // گزارش «تولیدات» (کوتاه‌ترین فرم)
   delete env.cache.rl_700; C.clearSession_(700, 700); msg('📝 ارسال گزارش');
-  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ct:4'); cb('sb:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + type);
+  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ag:1'); cb('cu:3'); cb('sb:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + type);
   cb('ps');
   return Math.max(...C.readTable_('Reports').map(r => +r.report_id));
 }
