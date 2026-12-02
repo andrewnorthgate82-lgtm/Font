@@ -13,4 +13,4 @@
     node tools/sim/scenario_pending.js # یادآوری گزارش‌های در انتظار: لینک / ارسال دوباره
     node tools/sim/scenario_span.js    # آمار و اکسل بازه دلخواه: گزینه آماده / تقویم / تایپ دو تاریخ
     node tools/sim/scenario_card.js    # صدور کارنامه: ۳ ماهه / بازه دلخواه / ماه ← ناحیه ← خواهر/برادر/تجمیعی
-    node tools/sim/scenario_target.js  # 🎯 حدانتظار من: منوی همکاران ← حد انتظار ۱ ماهه و ۳ ماهه بخش خود
+    node tools/sim/scenario_target.js  # 🎯 حدانتظار من: منوی همکاران ← دکمه ۱ ماهه / ۳ ماهه ← حد انتظار بخش خود

@@ -169,7 +169,7 @@ function handleRoleCb_(cb, s, data) {
   if (next === 'reg') { submitRegistration_(chatId, tg); return; }
   if (next === 'report') { startReport_(chatId, tg, fresh); return; }
   if (next === 'my') { tgSend_(chatId, 'منوی شما به‌روز شد 👇', mainMenuKb_(tg)); showMyMonths_(chatId, tg, 0); return; }
-  if (next === 'target') { tgSend_(chatId, myTargetText_(fresh), mainMenuKb_(tg)); return; }
+  if (next === 'target') { tgSend_(chatId, 'منوی شما به‌روز شد 👇', mainMenuKb_(tg)); tgSend_(chatId, TARGET_ASK, targetKb_(0)); return; }
   sendMainMenu_(chatId, tg);
 }
 function sendNoReportRole_(chatId, tg) { tgSend_(chatId, TXT.NO_REPORT_ROLE, mainMenuKb_(tg)); }
@@ -302,24 +302,43 @@ function myReportText_(reports, posByTg, cityId, cityName, jy, jm, side) {
   return L.join('\n');
 }
 
-// ---------- 🎯 حدانتظار من: حد انتظار ۱ ماهه و ۳ ماهه هر بخش (همان ضرایب و حوزه‌های کارنامه — Automation.gs) ----------
-// برادر/خواهر از نقش همکار ؛ مسئول فضای مجازی هر دو بخش ناحیه را می‌بیند. حد انتظار = حوزه × ضریب ماهانه × تعداد ماه.
+// ---------- 🎯 حدانتظار من: دو دکمه «۱ ماهه» و «۳ ماهه» ← حد انتظار هر بخش برای همان بازه ----------
+// عددها همان حد انتظار کارنامه است (Automation.gs): تعداد حوزه‌های بخش × ضریب ماهانه × تعداد ماه.
+// برادر/خواهر از نقش همکار ؛ مسئول فضای مجازی هر دو بخش ناحیه را می‌بیند. دکمه‌ها: mt:1 و mt:3
 var TARGET_ICON = { hoz: '🏫', maj: '💻', kha: '🎨', tol: '🎞' };
-var TARGET_HINT = { hoz: 'حضوری + توانمندسازی حضوری — تعداد نفرات', maj: 'مجازی + توانمندسازی مجازی — تعداد نفرات',
-  kha: 'خلاقانه — تعداد بازدید / مخاطب', tol: 'تولیدات — تعداد گزارش تاییدشده' };
+var TARGET_HINT = { hoz: 'کلاس‌ها و نشست‌های حضوری + توانمندسازی حضوری', maj: 'کلاس‌های سامانه نسرا + اسکای روم',
+  kha: 'خلاقانه — تعداد بازدید / مخاطب', tol: 'تولیدات شامل پوستر، اینفوگرافیک، کلیپ، پاورپوینت و...' };
+var TARGET_MONTHS = [1, 3];
+var TARGET_FA = { 1: '۱ ماهه', 3: '۳ ماهه' };
+var TARGET_ASK = '🎯 حدانتظار من\nبازه را انتخاب کنید:';
 function menuMyTarget_(msg) {
   var u = denyEmployee_(msg.chat.id, msg.from.id);
   if (!u) return;
   if (!positionOf_(u.position)) { askRole_(msg.chat.id, msg.from.id, 'target'); return; }
-  tgSend_(msg.chat.id, myTargetText_(u));
+  tgSend_(msg.chat.id, TARGET_ASK, targetKb_(0));
 }
-function myTargetText_(u) {
+// دکمه‌های بازه؛ بازه‌ای که نمایش داده شده تیک می‌خورد
+function targetKb_(months) {
+  return ikb_([TARGET_MONTHS.map(function (m) { return btn_((m === months ? '✅ ' : '') + TARGET_FA[m], 'mt:' + m); })]);
+}
+function handleTargetCb_(cb, s, data) {
+  var chatId = cb.message.chat.id, tg = cb.from.id, mid = cb.message.message_id, u = getUserByTg_(tg);
+  if (!isActiveEmployee_(u)) { tgAnswerCb_(cb.id, TXT.NO_ACCESS, true); return; }
+  var months = num_(data.split(':')[1]);
+  if (TARGET_MONTHS.indexOf(months) === -1) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
+  if (!positionOf_(u.position)) { tgAnswerCb_(cb.id); askRole_(chatId, tg, 'target'); return; }
+  var text = myTargetText_(u, months);
+  if (String(cb.message.text || '') === text) { tgAnswerCb_(cb.id, 'حدانتظار ' + TARGET_FA[months] + ' همین است 👆'); return; } // همان بازه دوباره زده شد
+  tgAnswerCb_(cb.id);
+  if (!tgEdit_(chatId, mid, text, targetKb_(months))) tgSend_(chatId, text, targetKb_(months));
+}
+function myTargetText_(u, months) {
   var city = getCityById_(u.city_id) || { city_id: u.city_id, name: '' };
-  return targetText_(city, positionSide_(u.position), cardBranches_(city), cardCoefs_(), currentPeriod_());
+  return targetText_(city, positionSide_(u.position), cardBranches_(city), cardCoefs_(), months);
 }
-// متن خالص (در runTests تست می‌شود). side: b / s / v
-function targetText_(city, side, br, coef, cur) {
-  var sides = side === 'b' || side === 's' ? [side] : ['b', 's'], q = Math.ceil(cur.jm / 3);
+// متن خالص (در runTests تست می‌شود). side: b / s / v ؛ months: 1 یا 3
+function targetText_(city, side, br, coef, months) {
+  var sides = side === 'b' || side === 's' ? [side] : ['b', 's'];
   var L = ['🎯 حدانتظار من — ' + (sides.length === 1 ? CARD_SIDE_FA[side] : 'برادران و خواهران ناحیه'), '📍 ناحیه: ' + city.name];
   sides.forEach(function (sd) {
     var nm = sd === 'b' ? 'برادر' : 'خواهر', n = br[sd];
@@ -328,18 +347,12 @@ function targetText_(city, side, br, coef, cur) {
     L.push('🏠 تعداد حوزه‌های ' + nm + ': ' + n);
     if (!(n > 0)) { L.push('⚠️ برای این بخش حوزه‌ای ثبت نشده است؛ به ادمین بگویید.'); return; }
     CARD_KEYS.forEach(function (k) {
-      var m1 = n * coef[k];
-      L.push(TARGET_ICON[k] + ' ' + CARD_LABEL[k] + ' (' + TARGET_HINT[k] + ')',
-        '   ۱ ماهه: ' + cardNum_(m1) + ' ' + CARD_UNIT[k] + '  |  ۳ ماهه: ' + cardNum_(m1 * 3) + ' ' + CARD_UNIT[k]);
+      L.push(TARGET_ICON[k] + ' ' + CARD_LABEL[k] + ': (' + TARGET_HINT[k] + ')',
+        '   ' + TARGET_FA[months] + ': ' + cardNum_(n * coef[k] * months) + ' ' + CARD_UNIT[k]);
     });
-    L.push('📨 ارسال منظم: هر ماه دست‌کم یک گزارش تاییدشده');
+    L.push('📨 ارسال منظم: هر ماه دست‌کم یک گزارش تاییدشده در هر بخش');
   });
-  L.push('━━━━━━━━',
-    '🗓 ماه جاری: ' + periodName_(cur.jy, cur.jm) + ' (' + periodRangeText_(cur.jy, cur.jm) + ')',
-    '🗓 ۳ ماهه جاری: ' + SEASONS_FA[q - 1] + ' ' + cur.jy + ' (' + [0, 1, 2].map(function (i) { return JALALI_MONTHS[q * 3 - 3 + i]; }).join('، ') + ')',
-    'ℹ️ حد انتظار = تعداد حوزه‌ها × سهم ماهانه هر حوزه (آموزش حضوری ' + coef.hoz + '، آموزش مجازی ' + coef.maj + '، خلاقانه ' + coef.kha + ' نفر، تولید محتوا ' + coef.tol + ' مورد).',
-    '⭐️ سهم هر شاخص از نمره ۵۰: آموزش حضوری ۱۸، آموزش مجازی ۱۲ (کمبود یکی را مازاد دیگری تا سقف ۳۰ جبران می‌کند)، خلاقانه ۷.۵، تولید محتوا ۱۰، ارسال منظم ۲.۵.',
-    '✅ فقط گزارش‌های تاییدشده حساب می‌شوند. عملکرد خود را از «' + MENU.MY_REPORTS + '» ببینید.');
+  L.push('━━━━━━━━', '✅ فقط گزارش‌های تاییدشده حساب می‌شوند. عملکرد خود را از «' + MENU.MY_REPORTS + '» ببینید.');
   return L.join('\n');
 }
 
