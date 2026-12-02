@@ -240,7 +240,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = '۱۴۰۵/۰۷/۲۹ — تجدید نظر، ویرایش/حذف گزارش در انتظار';
+var CODE_VERSION = 'نسخه ۵ — تجدید نظر، ویرایش/حذف گزارش در انتظار';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
