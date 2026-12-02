@@ -1,4 +1,4 @@
-// Review.gs — بررسی در گروه ادمین‌ها: تایید و انتشار / رد چنددلیلی / رد دستی + قفل اولین تصمیم + انتشار در کانال
+// Review.gs — بررسی در گروه ادمین‌ها: تایید و انتشار / رد چنددلیلی / رد دستی + قفل اولین تصمیم + انتشار در کانال + 🔄 تجدید نظر
 
 function reviewKb_(rid) {
   return ikb_([
@@ -118,11 +118,59 @@ function handleResendCb_(cb, data) {
   if (left.length !== kb.length) tgEditMarkup_(cb.message.chat.id, cb.message.message_id, { inline_keyboard: left }); // ردیف همین گزارش برداشته شود
 }
 
-// بعد از تایید/رد: همان پیام بررسی ← نتیجه + سطر امتیاز + دکمه‌های ۱ تا ۵ (پیام تازه‌ای فرستاده نمی‌شود)
+// بعد از تایید/رد: همان پیام بررسی ← نتیجه + سطر امتیاز + دکمه‌های ۱ تا ۵ + 🔄 تجدید نظر (پیام تازه‌ای فرستاده نمی‌شود)
 function editReviewInfoFinal_(rep, suffix) {
   if (rep.review_chat_id && rep.review_info_id) {
-    tgEdit_(num_(rep.review_chat_id), num_(rep.review_info_id), reviewHeader_(rep) + suffix + '\n\n' + SCORE_ASK, scoreKb_(rep.report_id, 0));
+    tgEdit_(num_(rep.review_chat_id), num_(rep.review_info_id), reviewHeader_(rep) + suffix + '\n\n' + SCORE_ASK, decidedKb_(rep.report_id, 0));
   }
+}
+// دکمه‌های گزارشِ تصمیم‌گرفته در گروه: امتیاز ۱ تا ۵ + «🔄 تجدید نظر»
+function decidedKb_(rid, cur) {
+  return ikb_(scoreKb_(rid, cur).inline_keyboard.concat([[btn_('🔄 تجدید نظر', 'rv:' + rid)]]));
+}
+
+// ---------- 🔄 تجدید نظر (تایید یا رد اشتباه) ----------
+// گزارش تاییدشده یا ردشده ← دوباره «در انتظار بررسی» با همان دکمه‌های اول (تایید و انتشار / رد با دلیل / رد دستی).
+// تاییدشده: پست از کانال اصلی و کانال‌های اضافه پاک می‌شود. ردشده: دکمه «اصلاح و ارسال مجدد» همکار برداشته می‌شود.
+// امتیاز قبلی پاک می‌شود (بعد از تصمیم تازه دوباره امتیاز بدهید). همکار پیام «در حال بازبینی دوباره» می‌گیرد و بعد نتیجه تازه.
+function reconsiderAskText_(rep) {
+  return rep.status === 'approved'
+    ? 'با تجدید نظر، پست این گزارش از کانال حذف می‌شود و گزارش دوباره «در انتظار بررسی» می‌شود تا تایید یا رد کنید.'
+    : 'با تجدید نظر، رد این گزارش لغو می‌شود و گزارش دوباره «در انتظار بررسی» می‌شود تا تایید یا رد کنید.';
+}
+function reconsiderKb_(rid) { return ikb_([[btn_('✅ بله، تجدید نظر', 'ry:' + rid), btn_('↩️ انصراف', 'rn:' + rid)]]); }
+// پاک‌کردن پست گزارش از کانال اصلی و کانال‌های اضافه ← { failed, total }
+function deleteChannelPosts_(rep) {
+  var ids = safeJsonArr_(cellToStr_(rep.channel_message_ids)), channelId = getSettingNum_('channel_id'), failed = 0, total = ids.length;
+  ids.forEach(function (id) { if (!channelId || !tgDelete_(channelId, num_(id))) failed++; });
+  var extra = extraChannelMsgs_(rep);
+  Object.keys(extra).forEach(function (cid) {
+    safeJsonArr_(JSON.stringify(extra[cid])).forEach(function (id) { total++; if (!tgDelete_(num_(cid), num_(id))) failed++; });
+  });
+  return { failed: failed, total: total };
+}
+// fresh: پیام بررسی تازه در پایین گروه (از پنل) ؛ وگرنه همان پیام بررسی گروه ویرایش می‌شود
+function reconsiderReport_(rid, adminTg, adminName, fresh) {
+  var rep = getReport_(rid);
+  if (!rep || (rep.status !== 'approved' && rep.status !== 'rejected')) return { ok: false, msg: 'این گزارش دیگر تاییدشده یا ردشده نیست (شاید همکار دوباره فرستاده یا حذف شده است).' };
+  var was = rep.status, del = was === 'approved' ? deleteChannelPosts_(rep) : { failed: 0, total: 0 };
+  var warn = del.failed ? del.failed + ' پیام از ' + del.total + ' پیام پست قبلی را بات نتوانست از کانال پاک کند (پست قدیمی‌تر از ۴۸ ساعت یا نبود اجازه «حذف پیام»)؛ اگر دوباره تایید می‌کنید، اول پست قبلی را دستی از کانال پاک کنید تا تکراری نشود.' : '';
+  updateReport_(rid, { status: 'pending', decided_by: '', decided_at: '', score: '', score_by: '',
+    publish_jalali: '', published_caption: '', channel_message_ids: '', extra_channel_msgs: '' });
+  log_('warn', 'reconsider', 'report ' + rid + ' ' + was + ' -> pending by ' + adminTg + (del.failed ? ' (not deleted from channel: ' + del.failed + ')' : ''), '');
+  rep = getReport_(rid);
+  var note = '\n\n🔄 تجدید نظر — توسط ' + adminName + ' (قبلاً: ' + (STATUS_FA[was] || was) + (was === 'approved' && del.total > del.failed ? '؛ پست از کانال حذف شد' : '') + ')' +
+    (warn ? '\n⚠️ ' + warn : '') + '\nدوباره تصمیم بگیرید:';
+  var sent = true;
+  if (!fresh && reviewInGroup_(rep)) sent = !!tgEdit_(num_(rep.review_chat_id), num_(rep.review_info_id), reviewHeader_(rep) + note, reviewKb_(rid));
+  if (fresh || !sent || !reviewInGroup_(rep)) {
+    if (rep.review_chat_id && num_(rep.review_info_id)) tgEdit_(num_(rep.review_chat_id), num_(rep.review_info_id), reviewHeader_(rep) + note.replace('\nدوباره تصمیم بگیرید:', '') + '\n↪️ این گزارش دوباره در پایین گروه فرستاده شد؛ از پیام تازه استفاده کنید.', null);
+    sent = sendReportToReview_(rep);
+  }
+  var userText = '🔄 گزارش شما با موضوع «' + rep.subject + '» در حال بازبینی دوباره توسط ادمین است' + (was === 'approved' ? ' و فعلاً از کانال برداشته شد' : '') + '.\nنتیجه تازه به‌زودی برایتان فرستاده می‌شود.';
+  if (!(num_(rep.notice_msg_id) && tgEdit_(num_(rep.submitter_telegram_id), num_(rep.notice_msg_id), userText, null))) tgSend_(num_(rep.submitter_telegram_id), userText);
+  updateReport_(rid, { notice_msg_id: '' });
+  return { ok: true, was: was, warn: warn, sent: sent };
 }
 
 // ---------- امتیاز گزارش (۱ تا ۵) ----------
@@ -213,7 +261,20 @@ function handleReviewCb_(cb, s, data) {
     if (err) { tgAnswerCb_(cb.id, err, true); return; }
     tgAnswerCb_(cb.id, '⭐️ امتیاز ' + n + ' از 5 ثبت شد');
     var base = String(cb.message.text || reviewHeader_(rp)).replace(/\n\n⭐️ امتیاز گزارش[^\n]*$/, '');
-    tgEdit_(chatId, mid, base + '\n\n⭐️ امتیاز گزارش: ' + n + ' از 5 — توسط ' + fullNameOf_(cb.from), scoreKb_(rid, n));
+    tgEdit_(chatId, mid, base + '\n\n⭐️ امتیاز گزارش: ' + n + ' از 5 — توسط ' + fullNameOf_(cb.from), decidedKb_(rid, n));
+    return;
+  }
+  if (p === 'rv' || p === 'ry' || p === 'rn') { // 🔄 تجدید نظر ← تأیید ← دوباره «در انتظار بررسی» / انصراف
+    var rr = getReport_(rid);
+    if (!rr || (rr.status !== 'approved' && rr.status !== 'rejected') || num_(rr.review_info_id) !== num_(mid)) {
+      tgAnswerCb_(cb.id, 'تجدید نظر روی این پیام ممکن نیست (گزارش دوباره فرستاده، حذف یا در انتظار بررسی است).', true);
+      if (rr && rr.status === 'pending' && num_(rr.review_info_id) === num_(mid)) tgEditMarkup_(chatId, mid, reviewKb_(rid));
+      return;
+    }
+    if (p === 'rv') { tgAnswerCb_(cb.id, reconsiderAskText_(rr), true); tgEditMarkup_(chatId, mid, reconsiderKb_(rid)); return; }
+    if (p === 'rn') { tgAnswerCb_(cb.id); tgEditMarkup_(chatId, mid, decidedKb_(rid, rr.score)); return; }
+    var res = reconsiderReport_(rid, tg, fullNameOf_(cb.from), false);
+    tgAnswerCb_(cb.id, res.ok ? '🔄 گزارش ' + rid + ' دوباره در انتظار بررسی است' : res.msg, !res.ok);
     return;
   }
   if (p === 'rj') { // منوی دلایل رد

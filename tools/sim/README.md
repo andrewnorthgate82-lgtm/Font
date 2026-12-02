@@ -16,4 +16,5 @@
     node tools/sim/scenario_target.js  # 🎯 حدانتظار من: منوی همکاران ← دکمه ۱ ماهه / ۳ ماهه ← حد انتظار بخش خود
     node tools/sim/scenario_teachers.js # 👨‍🏫 مدرسان ← مدرسان فعال (بازه ← ناحیه ← فعال/غیرفعال + اکسل) / انتخاب ناحیه
     node tools/sim/scenario_skyroom.js # 🖥 اسکای روم: درخواست کلاس (تقویم، کدملی) ← گروه ادمین‌ها ← ارسال لینک / رد
+    node tools/sim/scenario_reconsider.js # 🔄 تجدید نظر: تایید/رد اشتباه ← دوباره در انتظار (حذف پست کانال) ← دلیل‌های تازه رد
     node tools/sim/scenario_install.js # checkInstall: فایل قدیمی‌ای که تابع تازه ندارد یا تغییر داخل تابعش را ندارد پیدا شود

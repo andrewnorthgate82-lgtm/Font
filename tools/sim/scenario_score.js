@@ -34,7 +34,7 @@ let n = env.tgCalls.length;
 cb('ok:' + r1, 500, -100500, +C.getReport_(r1).review_info_id);
 let I = info(r1);
 ok(I.text.includes('✅ تایید و منتشر شد') && I.text.endsWith('⭐️ امتیاز گزارش (۱ ضعیف تا ۵ عالی): هنوز ثبت نشده'), 'پیام بررسی: نتیجه + سطر امتیاز:\n' + I.text);
-ok(I.kb.join(' ') === `sc:${r1}:1=1 sc:${r1}:2=2 sc:${r1}:3=3 sc:${r1}:4=4 sc:${r1}:5=5`, 'دکمه‌های ۱ تا ۵: ' + I.kb.join(' '));
+ok(I.kb.join(' ') === `sc:${r1}:1=1 sc:${r1}:2=2 sc:${r1}:3=3 sc:${r1}:4=4 sc:${r1}:5=5 rv:${r1}=🔄 تجدید نظر`, 'دکمه‌های ۱ تا ۵ + تجدید نظر: ' + I.kb.join(' '));
 const notice = since(n).filter(c => c.method === 'sendMessage' && c.p.chat_id == 700).pop();
 ok(notice && /تایید و در کانال منتشر شد/.test(notice.p.text) && !/امتیاز/.test(notice.p.text), 'پیام همکار هنوز بدون امتیاز');
 ok(+C.getReport_(r1).notice_msg_id > 0, 'شماره پیام همکار ذخیره شد');
@@ -67,10 +67,10 @@ const r2 = submit('دو');
 const i2 = +C.getReport_(r2).review_info_id;
 cb('rj:' + r2, 500, -100500, i2); cb('rs:' + r2 + ':2', 500, -100500, i2); cb('rd:' + r2, 500, -100500, i2);
 I = info(r2);
-ok(C.getReport_(r2).status === 'rejected' && I.text.includes('❌ رد شد') && I.kb.length === 5, 'رد ← دکمه‌های امتیاز');
+ok(C.getReport_(r2).status === 'rejected' && I.text.includes('❌ رد شد') && I.kb.length === 6, 'رد ← دکمه‌های امتیاز + تجدید نظر');
 n = env.tgCalls.length; cb('sc:' + r2 + ':1', 500, -100500, I.id, I.text);
 ue = since(n).find(c => c.method === 'editMessageText' && c.p.chat_id == 700);
-ok(ue && ue.p.text.startsWith('❌ گزارش شما رد شد.\nموضوع: موضوع دو\n⭐️ امتیاز گزارش: 1 از 5\n\nدلیل‌ها:\n• نداشتن نام مدرس') &&
+ok(ue && ue.p.text.startsWith('❌ گزارش شما رد شد.\nموضوع: موضوع دو\n⭐️ امتیاز گزارش: 1 از 5\n\nدلیل‌ها:\n• تعداد نفرات ثبت‌شده با نفرات حاضر در تصویر تطابق ندارد') &&
   ue.p.reply_markup.inline_keyboard[0][0].callback_data === 're:' + r2, 'پیام رد همکار: امتیاز + دلیل + دکمه اصلاح:\n' + (ue && ue.p.text));
 
 // ---------- ارسال مجدد ← امتیاز پاک ← دکمه کهنه غیرفعال ----------

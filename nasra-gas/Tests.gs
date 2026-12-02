@@ -858,6 +858,21 @@ function runTests() {
     ok(SKY_GUIDE_DEFAULT.indexOf('https://lms.nasraa.ir/') !== -1 && SKY_GUIDE_DEFAULT.indexOf('افقی') !== -1, 'متن آموزش مدیریت کلاس');
   });
 
+  check('۳۷) 🔄 تجدید نظر در گروه + دلیل‌های تازه رد', function () {
+    function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    eq(CFG.REJECT_REASONS.length + '|' + CFG.REJECT_REASONS[0] + '|' + CFG.REJECT_REASONS[6], '7|نبود بنر و نماد نسرا در کلاس|تصاویر گزارش گویای برگزاری کلاس سواد رسانه‌ای نمی‌باشد', 'هفت دلیل تازه رد');
+    var dk = decidedKb_(999999999, 3).inline_keyboard;
+    eq(dk.length + '|' + dk[0].map(function (b) { return b.text; }).join(',') + '|' + dk[1][0].text + '=' + dk[1][0].callback_data, '2|1,2,✅ 3,4,5|🔄 تجدید نظر=rv:999999999', 'بعد از تصمیم: امتیاز + تجدید نظر');
+    eq(reconsiderKb_(5).inline_keyboard[0].map(function (b) { return b.callback_data; }).join(','), 'ry:5,rn:5', 'تأیید / انصراف');
+    ok(reconsiderAskText_({ status: 'approved' }).indexOf('از کانال حذف') !== -1 && reconsiderAskText_({ status: 'rejected' }).indexOf('رد این گزارش لغو') !== -1, 'متن پرسش هر حالت');
+    ok(reconsiderAskText_({ status: 'approved' }).length <= 200, 'متن پرسش زیر حد ۲۰۰ حرف هشدار تلگرام');
+    ok(/\brv\b/.test(String(routeCallback_)) && /\bry\b/.test(String(routeCallback_)), 'مسیر دکمه‌ها در Telegram');
+    ok(reportCardKb_({ report_id: 9, status: 'rejected' }).inline_keyboard.some(function (r) { return r[0].callback_data === 'A:rz:9'; }) &&
+      !reportCardKb_({ report_id: 9, status: 'pending', review_info_id: '' }).inline_keyboard.some(function (r) { return r[0].callback_data === 'A:rz:9'; }), 'کارت پنل: تجدید نظر فقط برای تاییدشده/ردشده');
+    dk.concat(reconsiderKb_(999999999).inline_keyboard).forEach(function (r) { r.forEach(function (b) { ok(bytes(b.callback_data) <= 64, 'طول ' + b.callback_data); }); });
+    CFG.REJECT_REASONS.forEach(function (r, i) { ok(bytes('rs:999999999:' + i) <= 64, 'طول دلیل ' + i); });
+  });
+
   if (failed.length) {
     Logger.log('نتیجه: ' + passed + '/' + total + ' passed — شکست‌ها:\n' + failed.join('\n'));
   } else Logger.log(passed + ' passed');

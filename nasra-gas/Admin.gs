@@ -228,6 +228,23 @@ function handleAdminCb_(cb, s, data) {
       ikb_([[btn_('✅ بله، حذف کن', 'A:rD:' + a)], [btn_('↩️ نه، برگرد', 'A:r:' + a)]]));
     return;
   }
+  if (p === 'rz') { // 🔄 تجدید نظر از کارت گزارش (برای گزارش‌هایی که پیامشان در گروه بالا رفته یا قبل از این امکان تصمیم گرفته شده‌اند)
+    var rz = getReport_(num_(a));
+    if (!rz || (rz.status !== 'approved' && rz.status !== 'rejected')) { tgAnswerCb_(cb.id, 'این گزارش تاییدشده یا ردشده نیست.', true); return; }
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '🔄 تجدید نظر گزارش ' + a + ' (' + STATUS_FA[rz.status] + ')؟\n' + reconsiderAskText_(rz) +
+      '\nگزارش دوباره در پایین گروه بررسی فرستاده می‌شود و همکار پیام «در حال بازبینی دوباره» می‌گیرد.',
+      ikb_([[btn_('✅ بله، تجدید نظر', 'A:rZ:' + a)], [btn_('↩️ نه، برگرد', 'A:r:' + a)]]));
+    return;
+  }
+  if (p === 'rZ') {
+    var rv = reconsiderReport_(num_(a), tg, fullNameOf_(cb.from), true);
+    if (!rv.ok) { tgAnswerCb_(cb.id, rv.msg, true); return; }
+    tgAnswerCb_(cb.id, 'انجام شد');
+    panelOut_(chatId, mid, '🔄 گزارش ' + a + ' دوباره «در انتظار بررسی» است' + (rv.sent ? ' و در پایین گروه بررسی فرستاده شد؛ همان‌جا تایید یا رد کنید.' : '؛ ولی ارسال به گروه بررسی ناموفق بود — از کارت گزارش «📨 ارسال دوباره» را بزنید.') +
+      (rv.warn ? '\n⚠️ ' + rv.warn : ''), ikb_([[btn_('↩️ کارت گزارش', 'A:r:' + a)], homeRow_()]));
+    return;
+  }
   if (p === 'rD') {
     var del = deletePublishedReport_(num_(a), tg);
     if (!del.ok) { tgAnswerCb_(cb.id, del.msg, true); return; }
@@ -544,6 +561,7 @@ function reportCardKb_(rep) {
     rows.push([btn_('✏️ ویرایش کپشن در کانال', 'A:re:' + rep.report_id)]);
     rows.push([btn_('🗑 حذف از کانال', 'A:rd:' + rep.report_id)]);
   }
+  if (rep.status === 'approved' || rep.status === 'rejected') rows.push([btn_('🔄 تجدید نظر (برگشت به بررسی)', 'A:rz:' + rep.report_id)]);
   rows.push([btn_('📢 منتشرشده‌ها', 'A:rl'), btn_('🏠 پنل اصلی', 'A:m')]);
   return ikb_(rows);
 }
@@ -673,12 +691,7 @@ function applyReportEdit_(rid, patch) {
 function deletePublishedReport_(rid, adminTg) {
   var rep = getReport_(rid);
   if (!rep || rep.status !== 'approved') return { ok: false, msg: 'این گزارش در وضعیت «تایید‌شده» نیست.' };
-  var ids = safeJsonArr_(cellToStr_(rep.channel_message_ids)), channelId = getSettingNum_('channel_id'), failed = 0;
-  ids.forEach(function (id) { if (!channelId || !tgDelete_(channelId, num_(id))) failed++; });
-  var extra = extraChannelMsgs_(rep), total = ids.length; // همان پست در کانال‌های اضافه
-  Object.keys(extra).forEach(function (cid) {
-    safeJsonArr_(JSON.stringify(extra[cid])).forEach(function (id) { total++; if (!tgDelete_(num_(cid), num_(id))) failed++; });
-  });
+  var del = deleteChannelPosts_(rep), failed = del.failed, total = del.total; // کانال اصلی + کانال‌های اضافه (Review.gs)
   updateReport_(rid, { status: 'deleted' });
   log_('warn', 'admin-delete', 'report ' + rid + ' by ' + adminTg + (failed ? ' (not deleted from channel: ' + failed + ')' : ''), '');
   tgSend_(rep.submitter_telegram_id, '🗑 گزارش شما با موضوع «' + rep.subject + '» توسط ادمین از کانال حذف شد.\nبرای پیگیری با ادمین در تماس باشید.');

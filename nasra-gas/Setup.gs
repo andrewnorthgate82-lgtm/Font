@@ -248,7 +248,7 @@ var INSTALL_MARKERS = [
   ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_']],
   ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_']],
-  ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_']],
+  ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_']],
   ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook']],
@@ -261,9 +261,10 @@ var INSTALL_CONTENT = [
   ['Caption', 'formFlow_', 'target'],
   ['Telegram', 'routeCallback_', "'mt:'"], ['Telegram', 'mainMenuKb_', 'MY_TARGET'],
   ['Telegram', 'routeCallback_', "'sk:'"], ['Telegram', 'mainMenuKb_', 'SKYROOM'], ['Telegram', 'routePrivateMessage_', 'handleSkyText_'], ['Telegram', 'routeGroupMessage_', 'handleSkyGroupText_'],
+  ['Telegram', 'routeCallback_', '|rv|ry|rn'], ['Admin', 'reportCardKb_', 'A:rz:'], ['Admin', 'deletePublishedReport_', 'deleteChannelPosts_'], ['Config', 'CFG', 'اسکای روم قابل قبول'],
   ['Admin', 'reportSummaryLines_', 'audienceFor_'],
   ['Automation', 'cardActuals_', 'cardKey_('],
-  ['Tests', 'runTests', '۳۶)']
+  ['Tests', 'runTests', '۳۷)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();
