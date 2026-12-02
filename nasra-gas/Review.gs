@@ -15,7 +15,7 @@ function rejectReasonsKb_(rid, selected, hasManual) {
   return ikb_(rows);
 }
 
-function sendReportToReview_(rep) {
+function sendReportToReview_(rep, note) { // note (اختیاری): سطر اضافه در پیام دکمه‌ها، مثلاً «✏️ نسخه ویرایش‌شده توسط همکار»
   var groupId = getSettingNum_('review_group_id');
   if (!groupId) { log_('warn', 'review-group-missing', 'گزارش ' + rep.report_id, ''); return false; }
   var photos = getReportMedia_(rep.report_id); // عکس، ویدیو، فایل، صوت…
@@ -25,7 +25,7 @@ function sendReportToReview_(rep) {
   if (!album) return false;
   var city = getCityById_(rep.city_id);
   var info = '🆕 گزارش جدید برای بررسی\nکارمند: ' + rep.employee_name +
-    '\nشهرستان: ' + (city ? city.name : '') + '\nشماره گزارش: ' + rep.report_id;
+    '\nشهرستان: ' + (city ? city.name : '') + '\nشماره گزارش: ' + rep.report_id + (note ? '\n' + note : '');
   duplicateHints_(rep.city_id, String(rep.event_jalali), String(rep.event_time), rep.subject,
     photos.map(function (p) { return p.file_unique_id; }), rep.report_id).forEach(function (h) {
       info += '\n⚠️ احتمال گزارش تکراری: ' + h;
@@ -208,6 +208,12 @@ function setReportScore_(rid, n, adminTg) {
   }
   return '';
 }
+// بعد از تصمیم ادمین: دکمه‌های «✏️ ویرایش / 🗑 حذف» پیام «در انتظار بررسی» همکار برداشته می‌شوند
+function stripPendingBtns_(rep) {
+  if (num_(rep.notice_msg_id)) tgEditMarkup_(num_(rep.submitter_telegram_id), num_(rep.notice_msg_id), { inline_keyboard: [] });
+}
+// دکمه‌های پیام بررسیِ کهنه (گزارش بعداً ویرایش یا دوباره فرستاده شده) ← تصمیم روی نسخه قدیمی گرفته نشود
+function staleReviewMsg_(rep, mid) { return !!rep && rep.status === 'pending' && num_(rep.review_info_id) > 0 && num_(rep.review_info_id) !== num_(mid); }
 function reasonsText_(reasons, manual) {
   var parts = reasons.map(function (r) { return '• ' + r; });
   if (manual) parts.push('• توضیح ادمین: ' + manual);
@@ -220,6 +226,7 @@ function finalizeReject_(rid, adminTg, adminName, reasons, manual) {
     reasons_json: JSON.stringify(reasons), manual_text: manual || '', created_at: nowStr_()
   });
   var rep = getReport_(rid), why = reasonsText_(reasons, manual);
+  stripPendingBtns_(rep);
   editReviewInfoFinal_(rep, '\n\n❌ رد شد — توسط ' + adminName + '\nدلیل‌ها: ' + why.replace(/\n/g, '؛ '));
   var notice = tgSend_(rep.submitter_telegram_id, rejectedNoticeText_(rep, why), resubmitKb_(rid));
   if (notice) updateReport_(rid, { notice_msg_id: notice.message_id });
@@ -231,6 +238,11 @@ function handleReviewCb_(cb, s, data) {
   var tg = cb.from.id, chatId = cb.message.chat.id, mid = cb.message.message_id;
   if (!isAdminTg_(tg)) { tgAnswerCb_(cb.id, TXT.NO_ACCESS, true); return; }
   var parts = data.split(':'), p = parts[0], rid = num_(parts[1]);
+  if (/^(ok|rj|mn|rs|rd|rb|rm)$/.test(p) && staleReviewMsg_(getReport_(rid), mid)) {
+    tgAnswerCb_(cb.id, 'این پیام قدیمی است؛ نسخه تازه این گزارش پایین‌تر در گروه است.', true);
+    tgEditMarkup_(chatId, mid, { inline_keyboard: [] });
+    return;
+  }
 
   if (p === 'ok') { // ✅ تایید و انتشار
     if (!tryLockDecision_(rid, tg, 'approved')) { tgAnswerCb_(cb.id, TXT.DECIDED_ALREADY, true); return; }
@@ -245,6 +257,7 @@ function handleReviewCb_(cb, s, data) {
     }
     editReviewInfoFinal_(getReport_(rid), '\n\n✅ تایید و منتشر شد — توسط ' + fullNameOf_(cb.from));
     var rep = getReport_(rid);
+    stripPendingBtns_(rep);
     var notice = tgSend_(rep.submitter_telegram_id, approvedNoticeText_(rep));
     if (notice) updateReport_(rid, { notice_msg_id: notice.message_id });
     return;

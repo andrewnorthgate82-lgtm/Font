@@ -11,7 +11,7 @@ let uid = 1, mid = 1, pass = 0, fail = 0;
 function ok(c, m) { if (c) pass++; else { fail++; console.log('❌ ' + m); } }
 function post(u) { u.update_id = uid++; C.doPost({ parameter: { key: 'K' }, postData: { contents: JSON.stringify(u) } }); }
 function msg(text, extra) { post({ message: Object.assign({ message_id: mid++, from: { id: 700, first_name: 'x' }, chat: { id: 700, type: 'private' }, date: 1 }, text === null ? {} : { text }, extra || {}) }); }
-function cb(data, from, chat) { post({ callback_query: { id: 'c' + uid, from: { id: from || 700 }, data, message: { message_id: 9, chat: { id: chat || from || 700, type: chat ? 'supergroup' : 'private' } } } }); }
+function cb(data, from, chat, msgId) { post({ callback_query: { id: 'c' + uid, from: { id: from || 700 }, data, message: { message_id: msgId || (chat && /^(ok|rj|mn|rs|rd|rb|rm):/.test(data) ? +(C.getReport_(+data.split(':')[1]) || {}).review_info_id || 9 : 9), chat: { id: chat || from || 700, type: chat ? 'supergroup' : 'private' } } } }); }
 const st = () => C.getSession_(700, 700);
 const since = n => env.tgCalls.slice(n);
 const textsTo = (calls, chat) => calls.filter(c => c.p.chat_id == chat && c.p.text).map(c => c.p.text).join('\n---\n');

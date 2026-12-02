@@ -75,7 +75,7 @@ ok(ue && ue.p.text.startsWith('❌ گزارش شما رد شد.\nموضوع: م�
 
 // ---------- ارسال مجدد ← امتیاز پاک ← دکمه کهنه غیرفعال ----------
 delete env.cache.rl_700; C.clearSession_(700, 700); cb('re:' + r2); cb('ps');
-ok(C.getReport_(r2).status === 'pending' && C.getReport_(r2).score === '' && C.getReport_(r2).notice_msg_id === '', 'ارسال مجدد ← امتیاز پاک شد');
+ok(C.getReport_(r2).status === 'pending' && C.getReport_(r2).score === '' && +C.getReport_(r2).notice_msg_id === 9, 'ارسال مجدد ← امتیاز پاک شد؛ پیام «در انتظار» همکار (ویرایش/حذف) ذخیره شد');
 n = env.tgCalls.length; cb('sc:' + r2 + ':5', 500, -100500, I.id, I.text);
 ok(C.getReport_(r2).score === '' && /قابل امتیازدهی نیست/.test(answer(since(n))) && since(n).some(c => c.method === 'editMessageReplyMarkup'), 'دکمه امتیاز پیام قبلی غیرفعال و برداشته شد');
 const i2b = +C.getReport_(r2).review_info_id;

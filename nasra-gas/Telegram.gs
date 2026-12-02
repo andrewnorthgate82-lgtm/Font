@@ -308,7 +308,8 @@ function routeCallback_(cb) {
   if (data.indexOf('mt:') === 0) return handleTargetCb_(cb, session, data); // 🎯 حدانتظار من (۱ ماهه / ۳ ماهه)
   if (data.indexOf('sk:') === 0) return handleSkyCb_(cb, session, data); // 🖥 اسکای روم (فرم درخواست کلاس + دکمه‌های گروه ادمین‌ها)
   if (/^(ok|rj|mn|rs|rd|rb|rm|sc|rv|ry|rn):/.test(data)) return handleReviewCb_(cb, session, data); // rv/ry/rn: 🔄 تجدید نظر
-  if (data.indexOf('rq:') === 0) return handleResendCb_(cb, data); // 📨 ارسال دوباره گزارش در انتظار (یادآوری گروه)
+  if (data.indexOf('rq:') === 0) return handleResendCb_(cb, data);
+  if (/^(ue|ud|uy|un):/.test(data)) return handlePendingCb_(cb, session, data); // ✏️ ویرایش / 🗑 حذف گزارش در انتظار (همکار) // 📨 ارسال دوباره گزارش در انتظار (یادآوری گروه)
   return handleFormCb_(cb, session, data); // بقیه کال‌بک‌ها مال فرم گزارش‌اند
 }
 

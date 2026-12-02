@@ -873,6 +873,22 @@ function runTests() {
     CFG.REJECT_REASONS.forEach(function (r, i) { ok(bytes('rs:999999999:' + i) <= 64, 'طول دلیل ' + i); });
   });
 
+  check('۳۸) ✏️ ویرایش / 🗑 حذف گزارش در انتظار (همکار)', function () {
+    function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    var kb = pendingKb_(999999999).inline_keyboard[0];
+    eq(kb.map(function (b) { return b.text + '=' + b.callback_data; }).join(','), '✏️ ویرایش گزارش=ue:999999999,🗑 حذف گزارش=ud:999999999', 'دو دکمه زیر گزارش ارسال‌شده');
+    ['ue', 'ud', 'uy', 'un'].forEach(function (p) { ok(bytes(p + ':999999999') <= 64, 'طول ' + p); });
+    ok(pendingEditable_({ status: 'pending', decided_by: '' }) && !pendingEditable_({ status: 'approved', decided_by: '1' }) &&
+      !pendingEditable_({ status: 'rejected', decided_by: '1' }) && !pendingEditable_({ status: 'deleted', decided_by: '' }) && !pendingEditable_(null), 'فقط تا قبل از تصمیم ادمین');
+    ok(pendingMsgText_(12, 'موضوع').indexOf('در انتظار بررسی') !== -1, 'متن پیام در انتظار');
+    ok(/handlePendingCb_/.test(String(routeCallback_)), 'مسیر دکمه‌ها در Telegram');
+    ok(String(submitReport_).indexOf('pendingKb_') !== -1 && String(submitReport_).indexOf('pendingEdit') !== -1, 'ارسال: دکمه‌ها + مسیر ویرایش');
+    ok(String(finalizeReject_).indexOf('stripPendingBtns_') !== -1 && String(handleReviewCb_).indexOf('stripPendingBtns_') !== -1, 'تصمیم ادمین ← برداشتن دکمه‌های همکار');
+    ok(staleReviewMsg_({ status: 'pending', review_info_id: 50 }, 40) && !staleReviewMsg_({ status: 'pending', review_info_id: 50 }, 50), 'پیام کهنه گروه بعد از ویرایش بی‌اثر');
+    var p = installProblems_();
+    ok(!p.length, 'checkInstall: ' + p.join(' | '));
+  });
+
   if (failed.length) {
     Logger.log('نتیجه: ' + passed + '/' + total + ' passed — شکست‌ها:\n' + failed.join('\n'));
   } else Logger.log(passed + ' passed');

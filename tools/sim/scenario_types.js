@@ -10,7 +10,7 @@ let uid = 1, mid = 1, pass = 0, fail = 0, n0 = 0;
 function ok(c, m) { if (c) pass++; else { fail++; console.log('❌ ' + m); } }
 function post(u) { u.update_id = uid++; C.doPost({ parameter: { key: 'K' }, postData: { contents: JSON.stringify(u) } }); }
 function msg(text, extra) { post({ message: Object.assign({ message_id: mid++, from: { id: 700, first_name: 'x' }, chat: { id: 700, type: 'private' }, date: 1 }, text === null ? {} : { text }, extra || {}) }); }
-function cb(data, from, chat) { post({ callback_query: { id: 'c' + uid, from: { id: from || 700 }, data, message: { message_id: 9, chat: { id: chat || from || 700, type: chat ? 'supergroup' : 'private' } } } }); }
+function cb(data, from, chat, msgId) { post({ callback_query: { id: 'c' + uid, from: { id: from || 700 }, data, message: { message_id: msgId || (chat && /^(ok|rj|mn|rs|rd|rb|rm):/.test(data) ? +(C.getReport_(+data.split(':')[1]) || {}).review_info_id || 9 : 9), chat: { id: chat || from || 700, type: chat ? 'supergroup' : 'private' } } } }); }
 const st = () => C.getSession_(700, 700);
 function lastText() { for (let i = env.tgCalls.length - 1; i >= 0; i--) { const p = env.tgCalls[i].p; if (p.text && p.chat_id == 700 || (env.tgCalls[i].method === 'editMessageText' && p.text)) return p.text; } return ''; }
 function kb() { for (let i = env.tgCalls.length - 1; i >= 0; i--) { const p = env.tgCalls[i].p; if (p.reply_markup && p.reply_markup.inline_keyboard && (p.chat_id == 700)) return p.reply_markup.inline_keyboard.flat().map(b => b.callback_data + '=' + b.text); } return []; }

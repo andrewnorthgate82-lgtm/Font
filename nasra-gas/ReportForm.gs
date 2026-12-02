@@ -302,7 +302,14 @@ function handleFormCb_(cb, s, data) {
   var u = getUserByTg_(tg);
 
   if (data === 'cx') {
+    if (!String(s.state || '')) { // دکمه پیام قدیمی: فرم قبلاً ارسال یا بسته شده ← کاری انجام نمی‌شود، دکمه‌ها برداشته می‌شوند
+      tgAnswerCb_(cb.id, 'این پیام قدیمی است؛ این فرم قبلاً ارسال یا بسته شده است. گزارش‌های ارسال‌شده را از «' + MENU.MY_REPORTS + '» ببینید.', true);
+      tgEditMarkup_(chatId, mid, { inline_keyboard: [] });
+      return;
+    }
+    var wasEdit = !!(s.data && s.data.pendingEdit), editRid = wasEdit ? num_(s.data.rid) : 0;
     clearSession_(chatId, tg); tgAnswerCb_(cb.id, 'لغو شد');
+    if (wasEdit) tgSend_(chatId, '↩️ ویرایش لغو شد؛ نسخه قبلی گزارش شماره ' + editRid + ' همچنان در انتظار بررسی است.');
     if (isActiveEmployee_(u) || isAdminTg_(tg)) sendMainMenu_(chatId, tg);
     else tgSend_(chatId, TXT.CANCELLED);
     return;
@@ -311,7 +318,7 @@ function handleFormCb_(cb, s, data) {
   var step = stepOf_(s), parts = data.split(':'), p = parts[0], v = parts[1], d = s.data || {};
   function stale() { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); }
 
-  if (String(s.state || '').indexOf('form:') !== 0) { stale(); return; } // دکمه فرمِ تمام‌شده یا لغوشده
+  if (String(s.state || '').indexOf('form:') !== 0) { stale(); tgEditMarkup_(chatId, mid, { inline_keyboard: [] }); return; } // دکمه فرمِ تمام‌شده یا لغوشده ← دکمه‌ها برداشته می‌شوند
 
   if (data === 'bk') {
     tgAnswerCb_(cb.id);
@@ -463,22 +470,29 @@ function submitReport_(cb, s, u) {
     decided_by: '', decided_at: '', resubmit_count: 0, score: '', score_by: '', notice_msg_id: '', // ارسال مجدد ← امتیاز قبلی پاک می‌شود
     submitter_position: positionOf_(u.position) // نقش فرستنده در همین لحظه (برای خواهر/برادر فایل اکسل)
   };
-  var rid;
-  if (d.rid) { // ارسال مجدد گزارش ردشده — همان ردیف، شمارنده +۱
-    var old = getReport_(d.rid);
-    if (!old || num_(old.submitter_telegram_id) !== num_(tg) || num_(old.city_id) !== num_(u.city_id) || old.status !== 'rejected') {
-      tgSend_(chatId, '⚠️ این گزارش دیگر قابل ارسال مجدد نیست.');
+  var rid, old = null;
+  if (d.rid) { // ارسال مجدد گزارش ردشده (شمارنده +۱) یا ویرایش گزارشِ هنوز بررسی‌نشده — همان ردیف
+    old = getReport_(d.rid);
+    var mine = old && num_(old.submitter_telegram_id) === num_(tg) && num_(old.city_id) === num_(u.city_id);
+    if (!mine || (d.pendingEdit ? !pendingEditable_(old) : old.status !== 'rejected')) {
+      tgSend_(chatId, d.pendingEdit ? '⚠️ ادمین در این فاصله درباره این گزارش تصمیم گرفت (یا حذف شد)؛ ویرایش ثبت نشد.' : '⚠️ این گزارش دیگر قابل ارسال مجدد نیست.');
       clearSession_(chatId, tg); return;
     }
-    rep.resubmit_count = num_(old.resubmit_count) + 1;
+    rep.resubmit_count = num_(old.resubmit_count) + (d.pendingEdit ? 0 : 1);
     rep.created_at = old.created_at;
     updateReport_(d.rid, rep);
     setReportPhotos_(d.rid, d.photos);
     rid = d.rid;
+    if (d.pendingEdit) { // پیام‌های نسخه قبلی از گروه بررسی برداشته می‌شوند تا روی نسخه کهنه تصمیم گرفته نشود
+      withdrawReviewMsgs_(old, '✏️ همکار این گزارش را ویرایش کرد؛ نسخه تازه پایین‌تر در گروه است.');
+      if (num_(old.notice_msg_id)) tgEditMarkup_(chatId, num_(old.notice_msg_id), { inline_keyboard: [] });
+    }
   } else rid = createReport_(rep, d.photos);
 
-  var sent = sendReportToReview_(getReport_(rid));
+  var sent = sendReportToReview_(getReport_(rid), d.pendingEdit ? '✏️ نسخه ویرایش‌شده توسط همکار' : '');
   clearSession_(chatId, tg);
+  // همان پیام پیش‌نمایش ← «در انتظار بررسی» + ✏️ ویرایش / 🗑 حذف (تا وقتی ادمین تصمیم نگرفته)
+  if (tgEdit_(chatId, cb.message.message_id, pendingMsgText_(rid, d.subject), pendingKb_(rid))) updateReport_(rid, { notice_msg_id: cb.message.message_id });
   tgSend_(chatId, TXT.REPORT_SENT, mainMenuKb_(tg));
   if (!sent) superadminTgs_().forEach(function (a) {
     tgSend_(a, '⚠️ گروه بررسی هنوز تنظیم نشده و یک گزارش در انتظار مانده است. بات را به گروه بررسی اضافه کنید و در گروه /here بفرستید.');
@@ -498,8 +512,17 @@ function handleResubmitCb_(cb, session, data) {
   }
   if (!canSubmitReports_(u)) { tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; }
   if (r.status !== 'rejected') { tgAnswerCb_(cb.id, 'این گزارش در وضعیت ردشده نیست و قابل اصلاح نمی‌باشد.', true); return; }
-  var s = getSession_(chatId, tg), v2 = isV2_(r);
-  s.data = {
+  var s = getSession_(chatId, tg);
+  s.data = formDataFromReport_(r);
+  s.state = 'form:preview';
+  saveSession_(chatId, tg, s);
+  tgAnswerCb_(cb.id);
+  tgSend_(chatId, 'اطلاعات قبلی گزارش بازیابی شد؛ پیش‌نمایش را ببینید و با «✏️ ویرایش» اصلاح کنید:');
+  showPreview_(chatId, tg, s);
+}
+// داده‌های فرم از ردیف گزارش (اصلاح و ارسال مجدد / ویرایش گزارش در انتظار)
+function formDataFromReport_(r) {
+  var rid = num_(r.report_id), v2 = isV2_(r), data = {
     photos: getReportMedia_(rid),
     editing: false, rid: rid, tp: 0,
     class_type: String(r.class_type || '').replace(/^#/, ''), operation_name: String(r.operation_name || ''), subject: String(r.subject || ''),
@@ -509,11 +532,64 @@ function handleResubmitCb_(cb, session, data) {
     duration_min: num_(r.duration_min), participants: num_(r.participants),
     audience: String(r.audience || ''), place: String(r.place || '')
   };
-  if (r.class_sub) s.data.class_sub = String(r.class_sub);
-  if (v2) s.data.link = String(r.link || ''); // گزارش قدیمی لینک نداشت ← پرسیده می‌شود
+  if (r.class_sub) data.class_sub = String(r.class_sub);
+  if (v2) data.link = String(r.link || ''); // گزارش قدیمی لینک نداشت ← پرسیده می‌شود
+  return data;
+}
+
+// ---------- گزارش ارسال‌شده و هنوز بررسی‌نشده: ✏️ ویرایش / 🗑 حذف (همکار) ----------
+// دکمه‌ها زیر همان پیام پیش‌نمایش می‌آیند و تا وقتی ادمین تایید یا رد نکرده کار می‌کنند؛ بعد از تصمیم ادمین برداشته می‌شوند.
+// ue:rid ویرایش ← فرم با داده‌های قبلی (تا ارسال دوباره، نسخه قبلی در انتظار می‌ماند) ؛ ud:rid ← پرسش ← uy:rid حذف / un:rid انصراف
+function pendingEditable_(r) { return !!r && r.status === 'pending' && String(r.decided_by || '') === ''; }
+function pendingMsgText_(rid, subject) {
+  return '📨 گزارش شماره ' + rid + ' — در انتظار بررسی ادمین' + (subject ? '\nموضوع: ' + subject : '') +
+    '\n\nتا وقتی ادمین تصمیم نگرفته، می‌توانید گزارش را ویرایش یا حذف کنید:';
+}
+function pendingKb_(rid) { return ikb_([[btn_('✏️ ویرایش گزارش', 'ue:' + rid), btn_('🗑 حذف گزارش', 'ud:' + rid)]]); }
+// پیام‌های بررسی این گزارش در گروه: آلبوم و پیام دکمه‌ها پاک می‌شوند؛ اگر پیام دکمه‌ها پاک نشد، بی‌دکمه با note
+function withdrawReviewMsgs_(r, note) {
+  var g = num_(r.review_chat_id), info = num_(r.review_info_id);
+  if (!g) return;
+  safeJsonArr_(cellToStr_(r.review_album_ids)).forEach(function (id) { tgDelete_(g, num_(id)); });
+  if (info && !tgDelete_(g, info)) tgEdit_(g, info, reviewHeader_(r) + '\n\n' + note, null);
+}
+function handlePendingCb_(cb, s, data) {
+  var chatId = cb.message.chat.id, tg = cb.from.id, mid = cb.message.message_id, u = getUserByTg_(tg);
+  var p = data.split(':')[0], rid = num_(data.split(':')[1]), r = getReport_(rid);
+  if (!isActiveEmployee_(u) || !r || num_(r.submitter_telegram_id) !== num_(tg)) { tgAnswerCb_(cb.id, TXT.NO_ACCESS, true); return; }
+  if (!pendingEditable_(r)) {
+    tgAnswerCb_(cb.id, r.status === 'approved' ? 'این گزارش تایید و منتشر شده و دیگر قابل ویرایش یا حذف نیست.'
+      : r.status === 'rejected' ? 'این گزارش رد شده است؛ از دکمه «✏️ اصلاح و ارسال مجدد» در پیام رد استفاده کنید.'
+      : r.status === 'deleted' ? 'این گزارش حذف شده است.' : 'ادمین در حال تصمیم‌گیری درباره این گزارش است.', true);
+    tgEditMarkup_(chatId, mid, { inline_keyboard: [] });
+    return;
+  }
+  if (p === 'ud') {
+    tgAnswerCb_(cb.id);
+    tgEdit_(chatId, mid, '🗑 گزارش شماره ' + rid + ' (موضوع: ' + r.subject + ') کاملاً حذف شود؟\nاز گروه بررسی هم برداشته می‌شود و برگشت ندارد.',
+      ikb_([[btn_('🗑 بله، حذف شود', 'uy:' + rid), btn_('↩️ نه، برگرد', 'un:' + rid)]]));
+    return;
+  }
+  if (p === 'un') { tgAnswerCb_(cb.id); tgEdit_(chatId, mid, pendingMsgText_(rid, r.subject), pendingKb_(rid)); return; }
+  if (p === 'uy') {
+    updateReport_(rid, { status: 'deleted', notice_msg_id: '' });
+    withdrawReviewMsgs_(r, '🗑 همکار این گزارش را پیش از بررسی حذف کرد.');
+    log_('warn', 'user-delete', 'report ' + rid + ' by ' + tg, '');
+    if (s.data && num_(s.data.rid) === rid && String(s.state || '').indexOf('form:') === 0) clearSession_(chatId, tg); // ویرایشِ نیمه‌کاره همین گزارش
+    tgAnswerCb_(cb.id, 'حذف شد');
+    tgEdit_(chatId, mid, '🗑 گزارش شماره ' + rid + ' (موضوع: ' + r.subject + ') حذف شد.', null);
+    return;
+  }
+  // ue: ویرایش
+  if (String(s.state || '').indexOf('form:') === 0 && num_(s.data && s.data.rid) !== rid) {
+    tgAnswerCb_(cb.id, 'یک فرم گزارش نیمه‌تمام دارید؛ اول آن را ارسال کنید یا با /cancel لغو کنید.', true); return;
+  }
+  if (!canSubmitReports_(u)) { tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; }
+  s.data = formDataFromReport_(r);
+  s.data.pendingEdit = true;
   s.state = 'form:preview';
   saveSession_(chatId, tg, s);
   tgAnswerCb_(cb.id);
-  tgSend_(chatId, 'اطلاعات قبلی گزارش بازیابی شد؛ پیش‌نمایش را ببینید و با «✏️ ویرایش» اصلاح کنید:');
+  tgSend_(chatId, '✏️ ویرایش گزارش شماره ' + rid + '\nبا «✏️ ویرایش» هر بخش را اصلاح کنید و بعد «✅ ارسال برای بررسی» را بزنید.\nتا آن موقع نسخه قبلی در انتظار بررسی می‌ماند؛ «❌ انصراف» یعنی همان نسخه قبلی بماند.');
   showPreview_(chatId, tg, s);
 }
