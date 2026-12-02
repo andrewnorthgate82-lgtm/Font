@@ -1,0 +1,96 @@
+// سناریو: پنل ← 👨‍🏫 مدرسان ← 📊 مدرسان فعال (بازه ۱/۳/۶/۱۲ ماهه ← ناحیه ← فعال/غیرفعال + اکسل) و 🏙 انتخاب ناحیه (مدیریت قبلی)
+const { makeEnv } = require('./stubs');
+const env = makeEnv(), C = env.ctx;
+C.setup(); C.installPhase4(); env.props.GAS_KEY = 'K';
+C.appendRow_('Admins', { telegram_id: '500', full_name: 'ادمین', role: 'superadmin', is_active: '1', added_at: 'x' });
+C.setSetting_('review_group_id', '-100500', ''); C.setSetting_('channel_id', '-100600', ''); C.setSetting_('setup_done', '1', '');
+let uid = 1, pass = 0, fail = 0;
+function ok(c, m) { if (c) pass++; else { fail++; console.log('❌ ' + m); } }
+function post(u) { u.update_id = uid++; C.doPost({ parameter: { key: 'K' }, postData: { contents: JSON.stringify(u) } }); }
+function cb(data) { post({ callback_query: { id: 'c' + uid, from: { id: 500, first_name: 'علی' }, data, message: { message_id: 9, chat: { id: 500, type: 'private' } } } }); }
+const since = n => env.tgCalls.slice(n);
+const shown = calls => calls.filter(c => c.method === 'editMessageText' || c.method === 'sendMessage').pop();
+const btns = s => s.p.reply_markup.inline_keyboard.flat();
+const errs = () => env.sheets.Logs.data.filter(r => r[1] === 'error').map(r => r.slice(2, 4).join(':'));
+function click(d) { const n = env.tgCalls.length; cb(d); const calls = since(n); return { s: shown(calls), calls, answers: calls.filter(c => c.method === 'answerCallbackQuery').length }; }
+
+// مدرسان نجف آباد (۲۹) + یک مدرس اردستان (۶)
+function teacher(id, city, name, active) {
+  C.appendRow_('Instructors', { instructor_id: String(id), city_id: String(city), name, name_norm: C.normCmp_(name), is_active: active === false ? '0' : '1', created_by: '1', created_at: 'x' });
+}
+teacher(1, 29, 'علی رضایی'); teacher(2, 29, 'زهرا احمدی'); teacher(3, 29, 'حسن کریمی'); teacher(4, 29, 'مریم صادقی', false); teacher(5, 6, 'رضا اردستانی');
+// گزارش‌ها: back = چند ماه قبل از دوره جاری (۰ = جاری) ؛ روز ۱۰ هر ماه همیشه داخل دوره همان ماه است
+const cur = C.currentPeriod_();
+function per(back) { let p = { jy: cur.jy, jm: cur.jm }; for (let i = 0; i < back; i++) p = C.prevJalaliMonth_(p.jy, p.jm); return p; }
+let rid = 0;
+function rep(city, iid, name, type, back, extra) {
+  const p = per(back);
+  C.appendRow_('Reports', Object.assign({ report_id: String(++rid), status: 'approved', city_id: String(city), submitter_telegram_id: '700', instructor_id: String(iid || ''), instructor_name: name,
+    event_year: String(p.jy), event_month: String(p.jm), event_day: '10', event_jalali: C.formatJalali_(p.jy, p.jm, 10), class_type: '#' + type, subject: 'موضوع ' + rid }, extra || {}));
+}
+rep(29, 1, 'علی رضایی', 'حضوری', 0);                                   // علی: ۱ در ماه جاری
+rep(29, 2, 'زهرا احمدی', 'مجازی', 0); rep(29, 2, 'زهرا احمدی', 'تولیدات', 1); rep(29, 2, 'زهرا احمدی', 'توانمندسازی', 2, { class_sub: '#حضوری' }); // زهرا: ۳ در ۳ ماه
+rep(29, 2, 'زهرا احمدی', 'حضوری', 5); rep(29, 2, 'زهرا احمدی', 'حضوری', 11); rep(29, 2, 'زهرا احمدی', 'حضوری', 12); // ۶ ماهه ← ۴ ، یک ساله ← ۵ (۱۲ ماه قبل بیرون)
+rep(29, 4, 'مریم صادقی', 'حضوری', 0);                                  // مدرس غیرفعال‌شده ولی فعالیت دارد
+rep(29, '', 'مهمان سخنران', 'حضوری', 0);                                // نام خارج از فهرست
+rep(29, '', 'علی  رضایی', 'مجازی', 1);                                  // بدون شناسه ولی همان نام ← به علی می‌رسد
+rep(29, 1, 'علی رضایی', 'خلاقانه', 0);                                  // خلاقانه حساب نمی‌شود
+rep(29, 3, 'حسن کریمی', 'حضوری', 0, { status: 'rejected' });            // ردشده حساب نمی‌شود
+rep(29, 3, 'حسن کریمی', 'حضوری', 0, { status: 'pending' });             // در انتظار حساب نمی‌شود
+rep(6, 5, 'رضا اردستانی', 'حضوری', 0);
+C.bustCache_();
+
+// ---------- منوی مدرسان ----------
+let r = click('A:t:0');
+ok(btns(r.s).map(b => b.text + '=' + b.callback_data).join('|') === '📊 مدرسان فعال=A:tv|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'دو دکمه منوی مدرسان: ' + btns(r.s).map(b => b.text).join('|'));
+r = click('A:tl:0');
+ok(/مدیریت مدرسان/.test(r.s.p.text) && btns(r.s).some(b => b.callback_data === 'A:tc:6:0' && /\(1\)/.test(b.text)) && btns(r.s).some(b => b.callback_data === 'A:tl:1') && btns(r.s).some(b => b.callback_data === 'A:t'), 'انتخاب ناحیه = مدیریت قبلی با صفحه‌بندی و بازگشت');
+r = click('A:tl:2'); ok(btns(r.s).some(b => b.callback_data === 'A:tc:29:0' && /\(3\)/.test(b.text)), 'نجف آباد صفحه ۳ با ۳ مدرس در فرم');
+r = click('A:tc:29:0');
+ok(btns(r.s).some(b => b.callback_data === 'A:tl:0') && btns(r.s).some(b => b.callback_data === 'A:ta:29'), 'فهرست مدرسان ناحیه: بازگشت به A:tl + افزودن');
+
+// ---------- مدرسان فعال ----------
+r = click('A:tv');
+ok(btns(r.s).slice(0, 4).map(b => b.text + '=' + b.callback_data).join('|') === 'یک ماهه=A:tw:1|۳ ماهه=A:tw:3|۶ ماهه=A:tw:6|یک ساله=A:tw:12', 'چهار بازه: ' + btns(r.s).map(b => b.text).join('|'));
+r = click('A:tw:3');
+const cityBtns = btns(r.s).filter(b => /^A:tx:3:/.test(b.callback_data));
+ok(cityBtns.length === 32 && cityBtns.some(b => b.callback_data === 'A:tx:3:29' && /\(1\)/.test(b.text)), 'هر ۳۲ ناحیه با تعداد مدرس فعال (نجف آباد ۱)');
+ok(btns(r.s).some(b => b.callback_data === 'A:ty:3:0') && /جمع: 1 مدرس فعال از 6 نفر/.test(r.s.p.text) && r.s.p.text.includes(C.periodRange_(per(2).jy, per(2).jm).from), 'اکسل همه نواحی + جمع + شروع بازه:\n' + r.s.p.text);
+r = click('A:tx:3:29');
+let txt = r.s.p.text;
+ok(txt.startsWith('📊 مدرسان فعال — نجف آباد') && txt.includes('دست‌کم 3 فعالیت'), 'سرتیتر:\n' + txt);
+ok(txt.includes('✅ مدرسان فعال (1):\n1. زهرا احمدی — 3 فعالیت (2 کلاس/نشست، 1 تولید محتوا)'), 'فعال ۳ ماهه = زهرا:\n' + txt);
+ok(txt.includes('⚪️ غیرفعال (4):') && txt.includes('علی رضایی — 2 فعالیت (2 کلاس/نشست)') && txt.includes('🚫 مریم صادقی — 1 فعالیت') && txt.includes('مهمان سخنران — 1 فعالیت') && txt.includes('حسن کریمی — بدون فعالیت'), 'غیرفعال‌ها با تعداد:\n' + txt);
+ok(!txt.includes('رضا اردستانی'), 'مدرس ناحیه دیگر نمی‌آید');
+ok(btns(r.s)[0].callback_data === 'A:ty:3:29' && btns(r.s).some(b => b.callback_data === 'A:tw:3'), 'دکمه اکسل ناحیه + بازگشت به نواحی');
+
+r = click('A:tx:1:29');
+ok(r.s.p.text.includes('✅ مدرسان فعال (4):') && r.s.p.text.includes('⚪️ غیرفعال (1):\n1. حسن کریمی — بدون فعالیت'), 'یک ماهه: ۴ فعال (خلاقانه، ردشده و در انتظار حساب نشد):\n' + r.s.p.text);
+r = click('A:tx:6:29');
+ok(r.s.p.text.includes('✅ مدرسان فعال (0):') && r.s.p.text.includes('زهرا احمدی — 4 فعالیت'), '۶ ماهه: زهرا ۴ < ۶');
+r = click('A:tx:12:29');
+ok(r.s.p.text.includes('زهرا احمدی — 5 فعالیت') && r.s.p.text.includes('دست‌کم 12 فعالیت'), 'یک ساله: ۱۲ ماه قبل بیرون از بازه');
+
+// ---------- اکسل ----------
+r = click('A:ty:3:29');
+let doc = r.calls.find(c => c.method === 'sendDocument');
+ok(doc && /^مدرسان فعال نجف آباد - ۳ ماهه - تا /.test(doc.p.document.getName()) && /1 فعال از 5 نفر/.test(doc.p.caption), 'اکسل ناحیه: ' + (doc && doc.p.document.getName() + ' / ' + doc.p.caption));
+let sheet = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet1.xml').c;
+const m0 = C.JALALI_MONTHS[cur.jm - 1] + ' ' + cur.jy, m2 = C.JALALI_MONTHS[per(2).jm - 1] + ' ' + per(2).jy;
+ok(sheet && sheet.includes(m0) && sheet.includes(m2) && sheet.indexOf(m2) < sheet.indexOf(m0) && sheet.includes('زهرا احمدی') && sheet.includes('حذف از فرم'), 'ستون هر ماه (قدیمی اول) + نام‌ها');
+ok(doc && !doc.p.document.parts.some(p => p.n === 'xl/worksheets/sheet2.xml'), 'اکسل ناحیه یک برگه');
+r = click('A:ty:3:0');
+doc = r.calls.find(c => c.method === 'sendDocument');
+const s1 = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet1.xml').c, s2 = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet2.xml').c;
+ok(doc && /همه نواحی/.test(doc.p.document.getName()) && s1.includes('اردستان') && s1.includes('خلاصه') === false && s2.includes('رضا اردستانی') && s2.includes('زهرا احمدی'), 'اکسل همه نواحی: خلاصه + همه مدرسان');
+ok(/1 فعال از 6 نفر/.test(doc.p.caption), 'کپشن همه نواحی: ' + doc.p.caption);
+
+// ---------- دکمه نامعتبر ----------
+r = click('A:tw:5');
+ok(r.answers === 1 && !r.s, 'بازه نامعتبر ← فقط پیام کوتاه');
+r = click('A:tx:3:999');
+ok(r.answers === 1 && !r.s, 'ناحیه نامعتبر ← فقط پیام کوتاه');
+
+ok(errs().length === 0, 'خطای ثبت‌شده: ' + errs().join(' | '));
+console.log('teachers scenario: ' + pass + '/' + (pass + fail));
+if (fail) process.exit(1);

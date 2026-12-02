@@ -312,15 +312,17 @@ function handleAdminCb_(cb, s, data) {
   }
   if (p === 'uQ') { setUserPosition_(cb, chatId, num_(a), b, mid); return; }
 
-  // مدرسان
-  if (p === 't') {
+  // مدرسان: دو دکمه «📊 مدرسان فعال» و «🏙 انتخاب ناحیه» (مدیریت: افزودن، تغییر نام، غیرفعال‌کردن)
+  if (p === 't') { tgAnswerCb_(cb.id); panelOut_(chatId, mid, TEACHERS_MENU_TEXT, teachersMenuKb_()); return; }
+  if (p === 'tv' || p === 'tw' || p === 'tx' || p === 'ty') { handleActiveTeachersCb_(cb, chatId, mid, p, a, b); return; }
+  if (p === 'tl') {
     tgAnswerCb_(cb.id);
     var counts = {};
     cachedTable_('instructors', 'Instructors').forEach(function (r) {
       if (String(r.is_active) !== '0') counts[num_(r.city_id)] = (counts[num_(r.city_id)] || 0) + 1;
     });
-    panelOut_(chatId, mid, '👨‍🏫 مدیریت مدرسان\nشهرستان را انتخاب کنید (عدد داخل پرانتز = مدرسان فعال):',
-      adminCitiesKb_('A:tc:', 'A:t:', num_(a), [homeRow_()], function (cid) { return ':0'; }, counts));
+    panelOut_(chatId, mid, '👨‍🏫 مدیریت مدرسان\nشهرستان را انتخاب کنید (عدد داخل پرانتز = مدرسانی که در فرم دیده می‌شوند):',
+      adminCitiesKb_('A:tc:', 'A:tl:', num_(a), [[btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]], function (cid) { return ':0'; }, counts));
     return;
   }
   if (p === 'tc') { tgAnswerCb_(cb.id); showCityInstructors_(chatId, num_(a), num_(b), mid); return; }
@@ -1046,6 +1048,46 @@ function adminCitiesKb_(pickPrefix, navPrefix, page, tailRows, suffixFn, counts,
 }
 
 // ---------- مدرسان ----------
+var TEACHERS_MENU_TEXT = '👨‍🏫 مدرسان\n• 📊 مدرسان فعال: چه کسانی در بازه یک ماهه، ۳ ماهه، ۶ ماهه یا یک ساله کلاس، نشست یا تولید محتوا داشته‌اند\n• 🏙 انتخاب ناحیه: افزودن، تغییر نام یا غیرفعال‌کردن مدرسان';
+function teachersMenuKb_() {
+  return ikb_([[btn_('📊 مدرسان فعال', 'A:tv')], [btn_('🏙 انتخاب ناحیه', 'A:tl:0')], homeRow_()]);
+}
+// 📊 مدرسان فعال: A:tv بازه ← A:tw:m ناحیه‌ها ← A:tx:m:cid فهرست ناحیه ← A:ty:m:cid اکسل (cid=0 همه نواحی)
+function activeSpanKb_() {
+  var rows = [ACTIVE_SPANS.slice(0, 2), ACTIVE_SPANS.slice(2)].map(function (r) { return r.map(function (m) { return btn_(ACTIVE_SPAN_FA[m], 'A:tw:' + m); }); });
+  return ikb_(rows.concat([[btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]]));
+}
+function handleActiveTeachersCb_(cb, chatId, mid, p, a, b) {
+  if (p === 'tv') {
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '📊 مدرسان فعال\nبازه را انتخاب کنید (بازه تا پایان ماه جاری است؛ هر ماه = ۲۱ ماه قبل تا ۲۰ همان ماه):\n' +
+      '✅ مدرس فعال = دست‌کم به تعداد ماه‌های بازه فعالیت (کلاس، نشست یا تولید محتوا)؛ مثلاً ۳ ماهه ← دست‌کم ۳ فعالیت.', activeSpanKb_());
+    return;
+  }
+  var S = activeSpan_(a), cityId = num_(b), city = cityId ? getCityById_(cityId) : null;
+  if (!S || ((p === 'tx' || cityId) && !city)) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
+  if (p === 'ty') {
+    tgAnswerCb_(cb.id, 'در حال ساخت فایل اکسل…');
+    if (!sendActiveExcel_(chatId, S.months, cityId)) tgSend_(chatId, '⚠️ ارسال فایل اکسل ناموفق بود؛ دوباره امتحان کنید.');
+    return;
+  }
+  tgAnswerCb_(cb.id);
+  var res = teacherActivity_(readTable_('Reports'), readTable_('Instructors'), S);
+  if (p === 'tx') {
+    panelOut_(chatId, mid, activeCityText_(res[cityId], city.name, S), ikb_([
+      [btn_('📥 فایل اکسل این ناحیه', 'A:ty:' + S.months + ':' + cityId)],
+      [btn_('↩️ نواحی', 'A:tw:' + S.months), btn_('🏠 پنل اصلی', 'A:m')]]));
+    return;
+  }
+  var counts = {}, act = 0, all = 0; // A:tw ← فهرست ناحیه‌ها با تعداد مدرسان فعال
+  getCities_().forEach(function (c) {
+    var list = res[num_(c.city_id)] || [], n = list.filter(function (e) { return e.active; }).length;
+    counts[num_(c.city_id)] = n; act += n; all += list.length;
+  });
+  panelOut_(chatId, mid, ['📊 مدرسان فعال — همه نواحی'].concat(activeHead_(S), ['', '👥 جمع: ' + act + ' مدرس فعال از ' + all + ' نفر', 'ناحیه را انتخاب کنید (عدد داخل پرانتز = مدرسان فعال):']).join('\n'),
+    adminCitiesKb_('A:tx:' + S.months + ':', 'A:tw:' + S.months + ':', 0, [[btn_('📥 فایل اکسل همه نواحی', 'A:ty:' + S.months + ':0')],
+      [btn_('↩️ بازه دیگر', 'A:tv'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 40));
+}
 function getInstructorAny_(iid) {
   return findOne_('Instructors', function (r) { return num_(r.instructor_id) === num_(iid); });
 }
@@ -1065,10 +1107,10 @@ function showCityInstructors_(chatId, cityId, page, mid) {
   if (pg.page < pg.total - 1) nav.push(btn_('بعدی ➡️', 'A:tc:' + cityId + ':' + (pg.page + 1)));
   if (nav.length) rows.push(nav);
   rows.push([btn_('➕ افزودن مدرس', 'A:ta:' + cityId)]);
-  rows.push([btn_('↩️ شهرستان‌ها', 'A:t:0'), btn_('🏠 پنل اصلی', 'A:m')]);
+  rows.push([btn_('↩️ شهرستان‌ها', 'A:tl:0'), btn_('🏠 پنل اصلی', 'A:m')]);
   var activeN = all.filter(function (r) { return String(r.is_active) !== '0'; }).length;
-  panelOut_(chatId, mid, '👨‍🏫 مدرسان ' + (cty ? cty.name : '') + ': ' + activeN + ' فعال' +
-    (all.length > activeN ? '، ' + (all.length - activeN) + ' غیرفعال (🚫)' : '') +
+  panelOut_(chatId, mid, '👨‍🏫 مدرسان ' + (cty ? cty.name : '') + ': ' + activeN + ' نفر در فرم' +
+    (all.length > activeN ? '، ' + (all.length - activeN) + ' غیرفعال‌شده (🚫)' : '') +
     (all.length ? '\nبرای تغییر نام یا غیرفعال‌کردن، روی مدرس بزنید:' : '\nهنوز مدرسی ثبت نشده است.'), ikb_(rows));
 }
 function showInstructorCard_(chatId, iid, mid) {

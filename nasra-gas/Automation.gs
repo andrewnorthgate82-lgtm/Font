@@ -622,6 +622,107 @@ function fillCardBranches_() {
   return filled;
 }
 
+// ---------- 👨‍🏫 مدرسان فعال (پنل ← مدرسان ← 📊 مدرسان فعال ← بازه ← ناحیه) ----------
+// بازه = ماه جاری (۲۱ تا ۲۰) و ماه‌های قبل از آن: ۱، ۳، ۶ یا ۱۲ دوره ماهانه ؛ ملاک = تاریخ برگزاری / تولید
+// فعالیت = هر گزارش تاییدشده‌ای که این شخص مدرس آن (حضوری، مجازی، توانمندسازی) یا تولید کننده آن (تولیدات) است.
+// مدرس فعال = جمع فعالیت‌ها در بازه دست‌کم برابر تعداد ماه‌های بازه (۱ ماهه ← ۱ ، ۳ ماهه ← ۳ ، ۶ ماهه ← ۶ ، یک ساله ← ۱۲).
+var ACTIVE_SPANS = [1, 3, 6, 12];
+var ACTIVE_SPAN_FA = { 1: 'یک ماهه', 3: '۳ ماهه', 6: '۶ ماهه', 12: 'یک ساله' };
+var ACTIVE_KIND = { 'حضوری': 'c', 'مجازی': 'c', 'توانمندسازی': 'c', 'تولیدات': 'p' }; // c = کلاس/نشست ، p = تولید محتوا
+var ACTIVE_COLS = [['ردیف', 7], ['ناحیه', 18], ['نام مدرس / تولید کننده', 28], ['وضعیت', 12], ['جمع فعالیت', 11], ['کلاس / نشست', 11], ['تولید محتوا', 11]];
+var ACTIVE_SUM_COLS = [['ردیف', 7], ['ناحیه', 20], ['تعداد مدرسان', 13], ['مدرسان فعال', 13], ['غیرفعال', 11], ['جمع فعالیت', 12]];
+// دوره‌های ماهانه بازه، قدیمی‌ترین اول ؛ آخرین = دوره جاری
+function activeSpan_(months) {
+  if (ACTIVE_SPANS.indexOf(num_(months)) === -1) return null;
+  var cur = currentPeriod_(), list = [cur];
+  for (var i = 1; i < months; i++) list.unshift(prevJalaliMonth_(list[0].jy, list[0].jm));
+  var a = periodRange_(list[0].jy, list[0].jm).from, b = periodRange_(cur.jy, cur.jm).to;
+  return { months: num_(months), periods: list, need: num_(months), from: a, to: b, fa: ACTIVE_SPAN_FA[months],
+    range: 'از ' + a + ' تا ' + b, curName: JALALI_MONTHS[cur.jm - 1] };
+}
+// نتیجه هر ناحیه: { cityId: [ {key, name, disabled, total, c, p, per:{yyyymm:n}, active} ] }
+// همه مدرسان فهرست ناحیه (در فرم فعال) می‌آیند، حتی بدون فعالیت ؛ مدرسِ غیرفعال‌شده یا نامِ خارج از فهرست فقط اگر فعالیتی داشته باشد.
+function teacherActivity_(reports, instructors, S) {
+  var byId = {}, byNorm = {}, out = {}, idx = {}, pk = {};
+  S.periods.forEach(function (p) { pk[p.jy * 100 + p.jm] = 1; });
+  instructors.forEach(function (t) {
+    byId[num_(t.instructor_id)] = t;
+    byNorm[num_(t.city_id) + '|' + String(t.name_norm || normCmp_(t.name))] = t;
+  });
+  function entry(cid, key, name, disabled) {
+    if (!idx[key]) { idx[key] = { key: key, name: name, disabled: !!disabled, total: 0, c: 0, p: 0, per: {}, active: false }; (out[cid] = out[cid] || []).push(idx[key]); }
+    return idx[key];
+  }
+  instructors.forEach(function (t) { if (String(t.is_active) !== '0') entry(num_(t.city_id), 'i' + num_(t.instructor_id), String(t.name)); });
+  reports.forEach(function (r) {
+    if (r.status !== 'approved') return;
+    var kind = ACTIVE_KIND[String(r.class_type || '').replace(/^#/, '')], per = reportPeriodOfRow_(r);
+    if (!kind || !per || !pk[per.jy * 100 + per.jm]) return;
+    var cid = num_(r.city_id), name = String(r.instructor_name || '').trim(), t = byId[num_(r.instructor_id)];
+    if (!t || num_(t.city_id) !== cid) t = name ? byNorm[cid + '|' + normCmp_(name)] : null;
+    if (!t && !name) return;
+    var e = t ? entry(num_(t.city_id), 'i' + num_(t.instructor_id), String(t.name), String(t.is_active) === '0') : entry(cid, 'n' + cid + '|' + normCmp_(name), name, false);
+    e.total++; e[kind]++; e.per[per.jy * 100 + per.jm] = (e.per[per.jy * 100 + per.jm] || 0) + 1;
+  });
+  Object.keys(out).forEach(function (cid) {
+    out[cid].forEach(function (e) { e.active = e.total >= S.need; });
+    out[cid].sort(function (a, b) { return (b.active - a.active) || (b.total - a.total) || a.name.localeCompare(b.name, 'fa'); });
+  });
+  return out;
+}
+function activeLine_(e, i) {
+  var parts = [];
+  if (e.c) parts.push(e.c + ' کلاس/نشست');
+  if (e.p) parts.push(e.p + ' تولید محتوا');
+  return (i + 1) + '. ' + (e.disabled ? '🚫 ' : '') + e.name + ' — ' + (e.total ? e.total + ' فعالیت (' + parts.join('، ') + ')' : 'بدون فعالیت');
+}
+function activeHead_(S) {
+  return ['🗓 بازه ' + S.fa + ': ' + S.range, '✅ معیار: دست‌کم ' + S.need + ' فعالیت (کلاس، نشست یا تولید محتوا) در این بازه — فقط گزارش‌های تاییدشده',
+    '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'];
+}
+function activeCityText_(list, cityName, S) {
+  list = list || [];
+  var act = list.filter(function (e) { return e.active; }), rest = list.filter(function (e) { return !e.active; });
+  var L = ['📊 مدرسان فعال — ' + cityName].concat(activeHead_(S), ['']);
+  L.push('✅ مدرسان فعال (' + act.length + '):');
+  L = L.concat(act.length ? act.map(activeLine_) : ['— هیچ مدرسی به حد فعال نرسیده است.']);
+  L.push('', '⚪️ غیرفعال (' + rest.length + '):');
+  L = L.concat(rest.length ? rest.map(activeLine_) : ['—']);
+  if (list.some(function (e) { return e.disabled; })) L.push('', '🚫 = در فهرست مدرسان غیرفعال شده (در فرم دیده نمی‌شود) ولی در این بازه فعالیت داشته است.');
+  var text = L.join('\n');
+  return text.length > 3900 ? text.slice(0, 3850) + '\n…\n(فهرست کامل در فایل اکسل)' : text;
+}
+// اکسل: یک ناحیه ← یک برگه ؛ همه نواحی ← برگه خلاصه نواحی + برگه همه مدرسان. ستون‌های آخر = فعالیت هر ماه بازه
+function activeSheets_(res, cities, S, cityId) {
+  var cols = ACTIVE_COLS.concat(S.periods.map(function (p) { return [JALALI_MONTHS[p.jm - 1] + ' ' + p.jy, 11]; }));
+  var picked = cityId ? cities.filter(function (c) { return num_(c.city_id) === num_(cityId); }) : cities, rows = [], sum = [];
+  picked.forEach(function (c, k) {
+    var list = res[num_(c.city_id)] || [], act = 0, tot = 0;
+    list.forEach(function (e) {
+      if (e.active) act++;
+      tot += e.total;
+      rows.push([rows.length + 1, c.name, e.name, (e.active ? 'فعال' : 'غیرفعال') + (e.disabled ? ' (حذف از فرم)' : ''), e.total, e.c, e.p]
+        .concat(S.periods.map(function (p) { return e.per[p.jy * 100 + p.jm] || 0; })));
+    });
+    sum.push([k + 1, c.name, list.length, act, list.length - act, tot]);
+  });
+  var title = 'مدرسان فعال ' + (cityId ? 'ناحیه ' + picked[0].name : 'همه نواحی') + ' — بازه ' + S.fa + ' (' + S.range + ') — معیار: دست‌کم ' + S.need + ' فعالیت';
+  var sheet = { name: 'مدرسان', title: title, cols: cols, rows: rows };
+  return cityId ? [sheet] : [{ name: 'خلاصه نواحی', title: title, cols: ACTIVE_SUM_COLS, rows: sum }, sheet];
+}
+function sendActiveExcel_(chatId, months, cityId) {
+  var S = activeSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
+  if (!S || (cityId && !city)) return null;
+  var res = teacherActivity_(readTable_('Reports'), readTable_('Instructors'), S), sheets = activeSheets_(res, cities, S, cityId);
+  var fileName = safeFileName_('مدرسان فعال ' + (city ? city.name : 'همه نواحی') + ' - ' + S.fa + ' - تا ' + S.to.replace(/\//g, '-')) + '.xlsx';
+  var parts = xlsxBook_(sheets);
+  var blob = Utilities.zip(parts.map(function (p) { return Utilities.newBlob(p.content, 'application/xml', p.name); }), fileName);
+  blob.setContentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  var rows = sheets[sheets.length - 1].rows, act = rows.filter(function (r) { return r[3].indexOf('فعال') === 0; }).length;
+  return tgSendDocument_(chatId, blob, cut_('📥 مدرسان فعال — ' + (city ? city.name : 'همه نواحی') + '\n🗓 بازه ' + S.fa + ': ' + S.range +
+    '\n✅ ' + act + ' فعال از ' + rows.length + ' نفر (معیار: دست‌کم ' + S.need + ' فعالیت)' + (city ? '' : '\n(برگه ۱: خلاصه نواحی؛ برگه ۲: همه مدرسان)'), 1000));
+}
+
 // ---------- بکاپ ----------
 function backupFolder_() {
   var id = getSetting_('backup_folder_id');

@@ -269,8 +269,9 @@ function runTests() {
     ['class', 'audience', 'duration'].forEach(function (f) { collect(fieldOptionsKb_(bigRid, f)); });
     collect(reportCardKb_({ report_id: bigRid, status: 'approved' }));
     collect(adminCitiesKb_('A:us:' + bigRid + ':', 'A:uy:' + bigRid + ':', 3, [], null));
-    collect(adminCitiesKb_('A:tc:', 'A:t:', 0, [], function () { return ':99'; }, {}));
-    datas.push('A:aX:9999999999999', 'A:s:1405:12', 'A:tc:32:99', 'A:ti:' + bigRid);
+    collect(adminCitiesKb_('A:tc:', 'A:tl:', 0, [], function () { return ':99'; }, {}));
+    collect(teachersMenuKb_()); collect(activeSpanKb_());
+    datas.push('A:aX:9999999999999', 'A:s:1405:12', 'A:tc:32:99', 'A:ti:' + bigRid, 'A:tx:12:32', 'A:ty:12:32', 'A:tw:12');
     ok(datas.length > 20, 'نمونه کافی');
     datas.forEach(function (d) {
       ok(d.indexOf('A:') === 0, 'پیشوند A: ← ' + d);
@@ -808,6 +809,32 @@ function runTests() {
     ok(tv.indexOf('👨 برادران') !== -1 && tv.indexOf('👩 خواهران') !== -1 && tv.indexOf('   ۳ ماهه: 1,302 نفر') !== -1, 'مسئول فضای مجازی: هر دو بخش');
     ok(targetText_(city, 'b', { b: 0, s: 2 }, coef, 1).indexOf('حوزه‌ای ثبت نشده') !== -1, 'بدون حوزه ← هشدار');
     ok(tv.length < 4000, 'طول پیام زیر حد تلگرام');
+  });
+
+  check('۳۵) 👨‍🏫 مدرسان فعال: بازه ۱/۳/۶/۱۲ ماهه با ماه جاری، معیار = فعالیت‌ها ≥ تعداد ماه‌ها، فعال/غیرفعال + اکسل', function () {
+    eq(teachersMenuKb_().inline_keyboard.map(function (r) { return r.map(function (b) { return b.text + '=' + b.callback_data; }).join(','); }).join('|'),
+      '📊 مدرسان فعال=A:tv|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'منوی مدرسان: فقط دو دکمه');
+    eq([].concat.apply([], activeSpanKb_().inline_keyboard).slice(0, 4).map(function (b) { return b.callback_data; }).join('|'), 'A:tw:1|A:tw:3|A:tw:6|A:tw:12', 'چهار بازه');
+    ok(activeSpan_(2) === null && activeSpan_('x') === null, 'بازه نامعتبر ← null');
+    var cur = currentPeriod_(), S3 = activeSpan_(3), S1 = activeSpan_(1), p2 = prevJalaliMonth_(prevJalaliMonth_(cur.jy, cur.jm).jy, prevJalaliMonth_(cur.jy, cur.jm).jm);
+    ok(S1.periods.length === 1 && S1.periods[0].jm === cur.jm && S1.need === 1, '۱ ماهه = دوره جاری');
+    ok(S3.periods.length === 3 && S3.periods[2].jm === cur.jm && S3.periods[0].jm === p2.jm && S3.from === periodRange_(p2.jy, p2.jm).from && S3.to === periodRange_(cur.jy, cur.jm).to, '۳ ماهه = جاری + ۲ ماه قبل');
+    eq(activeSpan_(12).periods.length + '|' + activeSpan_(6).need, '12|6', 'یک ساله و ۶ ماهه');
+    function rr(iid, name, type, p, st) { return { status: st || 'approved', city_id: 7, instructor_id: iid, instructor_name: name, class_type: '#' + type, event_year: p.jy, event_month: p.jm, event_day: 10 }; }
+    var ins = [{ instructor_id: 1, city_id: 7, name: 'الف', name_norm: normCmp_('الف'), is_active: '1' }, { instructor_id: 2, city_id: 7, name: 'ب', name_norm: normCmp_('ب'), is_active: '1' },
+      { instructor_id: 3, city_id: 7, name: 'ج', name_norm: normCmp_('ج'), is_active: '0' }];
+    var reps = [rr(1, 'الف', 'حضوری', cur), rr(1, 'الف', 'تولیدات', p2), rr('', 'الف', 'مجازی', cur), rr(1, 'الف', 'خلاقانه', cur), rr(1, 'الف', 'حضوری', cur, 'rejected'),
+      rr(2, 'ب', 'توانمندسازی', cur), rr(1, 'الف', 'حضوری', prevJalaliMonth_(p2.jy, p2.jm)), rr('', 'مهمان', 'حضوری', cur)];
+    var res = teacherActivity_(reps, ins, S3)[7], by = {};
+    res.forEach(function (e) { by[e.name] = e; });
+    eq(res.map(function (e) { return e.name + ':' + e.total + (e.active ? '✅' : ''); }).join('|'), 'الف:3✅|ب:1|مهمان:1', 'الف ۳ (خلاقانه، ردشده و خارج از بازه نه) ← فعال؛ مدرس غیرفعال‌شده بی‌فعالیت نمی‌آید');
+    eq(by['الف'].c + '/' + by['الف'].p + '/' + by['الف'].per[cur.jy * 100 + cur.jm], '2/1/2', 'تفکیک کلاس/تولید و ماه');
+    var txt = activeCityText_(res, 'ناحیه آزمایشی', S3);
+    ok(txt.indexOf('✅ مدرسان فعال (1):\n1. الف — 3 فعالیت (2 کلاس/نشست، 1 تولید محتوا)') !== -1 && txt.indexOf('⚪️ غیرفعال (2):') !== -1, 'متن فعال/غیرفعال:\n' + txt);
+    var sh = activeSheets_({ 7: res }, [{ city_id: 7, name: 'ناحیه آزمایشی' }, { city_id: 8, name: 'دیگر' }], S3, 0);
+    ok(sh.length === 2 && sh[0].rows.length === 2 && sh[0].rows[1].join(',') === '2,دیگر,0,0,0,0', 'برگه خلاصه: همه نواحی، حتی بی‌مدرس');
+    ok(sh[1].cols.length === ACTIVE_COLS.length + 3 && sh[1].rows[0].slice(2, 7).join(',') === 'الف,فعال,3,2,1' && sh[1].rows[0].slice(7).join(',') === '1,0,2', 'برگه مدرسان: ستون هر ماه (قدیمی اول)');
+    eq(activeSheets_({ 7: res }, [{ city_id: 7, name: 'ناحیه آزمایشی' }], S3, 7).length, 1, 'اکسل یک ناحیه = یک برگه');
   });
 
   if (failed.length) {
