@@ -147,7 +147,7 @@ function handleRegDecisionCb_(cb, data) {
 }
 
 // ---------- نقش همکار (فقط یک بار؛ تغییرِ بعدی فقط با ادمین) ----------
-// next: 'reg' ثبت‌نام ← ارسال درخواست به ادمین‌ها ، 'menu' منوی اصلی ، 'report' شروع فرم گزارش ، 'my' گزارش‌های من
+// next: 'reg' ثبت‌نام ← ارسال درخواست به ادمین‌ها ، 'menu' منوی اصلی ، 'report' شروع فرم گزارش ، 'my' گزارش‌های من ، 'target' حدانتظار من
 function rolesKb_() { return ikb_(positionButtons_('po:')); }
 function askRole_(chatId, tg, next, text) {
   var s = getSession_(chatId, tg);
@@ -169,6 +169,7 @@ function handleRoleCb_(cb, s, data) {
   if (next === 'reg') { submitRegistration_(chatId, tg); return; }
   if (next === 'report') { startReport_(chatId, tg, fresh); return; }
   if (next === 'my') { tgSend_(chatId, 'منوی شما به‌روز شد 👇', mainMenuKb_(tg)); showMyMonths_(chatId, tg, 0); return; }
+  if (next === 'target') { tgSend_(chatId, myTargetText_(fresh), mainMenuKb_(tg)); return; }
   sendMainMenu_(chatId, tg);
 }
 function sendNoReportRole_(chatId, tg) { tgSend_(chatId, TXT.NO_REPORT_ROLE, mainMenuKb_(tg)); }
@@ -298,6 +299,47 @@ function myReportText_(reports, posByTg, cityId, cityName, jy, jm, side) {
   } else L.push('⭐️ کیفیت گزارشات: هنوز هیچ گزارشی امتیاز نگرفته است');
   if (st.unscored && q.scored) L.push('⚠️ ' + st.unscored + ' گزارش هنوز امتیاز نگرفته (در کیفیت حساب نشده)');
   if (st.pending) L.push('⏳ در انتظار بررسی (هنوز حساب نشده): ' + st.pending);
+  return L.join('\n');
+}
+
+// ---------- 🎯 حدانتظار من: حد انتظار ۱ ماهه و ۳ ماهه هر بخش (همان ضرایب و حوزه‌های کارنامه — Automation.gs) ----------
+// برادر/خواهر از نقش همکار ؛ مسئول فضای مجازی هر دو بخش ناحیه را می‌بیند. حد انتظار = حوزه × ضریب ماهانه × تعداد ماه.
+var TARGET_ICON = { hoz: '🏫', maj: '💻', kha: '🎨', tol: '🎞' };
+var TARGET_HINT = { hoz: 'حضوری + توانمندسازی حضوری — تعداد نفرات', maj: 'مجازی + توانمندسازی مجازی — تعداد نفرات',
+  kha: 'خلاقانه — تعداد بازدید / مخاطب', tol: 'تولیدات — تعداد گزارش تاییدشده' };
+function menuMyTarget_(msg) {
+  var u = denyEmployee_(msg.chat.id, msg.from.id);
+  if (!u) return;
+  if (!positionOf_(u.position)) { askRole_(msg.chat.id, msg.from.id, 'target'); return; }
+  tgSend_(msg.chat.id, myTargetText_(u));
+}
+function myTargetText_(u) {
+  var city = getCityById_(u.city_id) || { city_id: u.city_id, name: '' };
+  return targetText_(city, positionSide_(u.position), cardBranches_(city), cardCoefs_(), currentPeriod_());
+}
+// متن خالص (در runTests تست می‌شود). side: b / s / v
+function targetText_(city, side, br, coef, cur) {
+  var sides = side === 'b' || side === 's' ? [side] : ['b', 's'], q = Math.ceil(cur.jm / 3);
+  var L = ['🎯 حدانتظار من — ' + (sides.length === 1 ? CARD_SIDE_FA[side] : 'برادران و خواهران ناحیه'), '📍 ناحیه: ' + city.name];
+  sides.forEach(function (sd) {
+    var nm = sd === 'b' ? 'برادر' : 'خواهر', n = br[sd];
+    L.push('');
+    if (sides.length > 1) L.push(sd === 'b' ? '👨 برادران' : '👩 خواهران');
+    L.push('🏠 تعداد حوزه‌های ' + nm + ': ' + n);
+    if (!(n > 0)) { L.push('⚠️ برای این بخش حوزه‌ای ثبت نشده است؛ به ادمین بگویید.'); return; }
+    CARD_KEYS.forEach(function (k) {
+      var m1 = n * coef[k];
+      L.push(TARGET_ICON[k] + ' ' + CARD_LABEL[k] + ' (' + TARGET_HINT[k] + ')',
+        '   ۱ ماهه: ' + cardNum_(m1) + ' ' + CARD_UNIT[k] + '  |  ۳ ماهه: ' + cardNum_(m1 * 3) + ' ' + CARD_UNIT[k]);
+    });
+    L.push('📨 ارسال منظم: هر ماه دست‌کم یک گزارش تاییدشده');
+  });
+  L.push('━━━━━━━━',
+    '🗓 ماه جاری: ' + periodName_(cur.jy, cur.jm) + ' (' + periodRangeText_(cur.jy, cur.jm) + ')',
+    '🗓 ۳ ماهه جاری: ' + SEASONS_FA[q - 1] + ' ' + cur.jy + ' (' + [0, 1, 2].map(function (i) { return JALALI_MONTHS[q * 3 - 3 + i]; }).join('، ') + ')',
+    'ℹ️ حد انتظار = تعداد حوزه‌ها × سهم ماهانه هر حوزه (آموزش حضوری ' + coef.hoz + '، آموزش مجازی ' + coef.maj + '، خلاقانه ' + coef.kha + ' نفر، تولید محتوا ' + coef.tol + ' مورد).',
+    '⭐️ سهم هر شاخص از نمره ۵۰: آموزش حضوری ۱۸، آموزش مجازی ۱۲ (کمبود یکی را مازاد دیگری تا سقف ۳۰ جبران می‌کند)، خلاقانه ۷.۵، تولید محتوا ۱۰، ارسال منظم ۲.۵.',
+    '✅ فقط گزارش‌های تاییدشده حساب می‌شوند. عملکرد خود را از «' + MENU.MY_REPORTS + '» ببینید.');
   return L.join('\n');
 }
 

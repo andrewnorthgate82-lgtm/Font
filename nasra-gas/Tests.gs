@@ -788,6 +788,24 @@ function runTests() {
     eq(cq.b.t.hoz + '|' + cq.b.found + '/' + cq.b.n + '|' + round1_(cq.b.rep), '744|1/3|0.8', '۳ ماهه: حد انتظار ×۳؛ ارسال منظم ۱ از ۳ دوره');
   });
 
+  check('۳۴) 🎯 حدانتظار من: دکمه منوی همکاران، حد انتظار ۱ ماهه و ۳ ماهه هر بخش (حوزه × ضریب)، برادر/خواهر از نقش', function () {
+    var full = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
+    ok(full.indexOf(MENU.MY_TARGET) !== -1 && MENU.MY_TARGET === '🎯 حدانتظار من', 'دکمه «🎯 حدانتظار من» در منو');
+    var city = { city_id: 29, name: 'نجف آباد' }, br = { b: 8, s: 6 }, coef = { hoz: 31, maj: 217, kha: 62, tol: 3 }, cur = { jy: 1405, jm: 9 };
+    var tb = targetText_(city, 'b', br, coef, cur);
+    ok(tb.indexOf('🎯 حدانتظار من — برادران') === 0 && tb.indexOf('🏠 تعداد حوزه‌های برادر: 8') !== -1 && tb.indexOf('خواهر') === -1, 'برادر: فقط بخش برادران');
+    ok(tb.indexOf('۱ ماهه: 248 نفر  |  ۳ ماهه: 744 نفر') !== -1 && tb.indexOf('۱ ماهه: 1,736 نفر  |  ۳ ماهه: 5,208 نفر') !== -1 &&
+      tb.indexOf('۱ ماهه: 496 نفر  |  ۳ ماهه: 1,488 نفر') !== -1 && tb.indexOf('۱ ماهه: 24 مورد  |  ۳ ماهه: 72 مورد') !== -1, 'چهار شاخص برادر:\n' + tb);
+    ok(tb.indexOf('🗓 ۳ ماهه جاری: پاییز 1405 (مهر، آبان، آذر)') !== -1 && tb.indexOf('🗓 ماه جاری: آذر 1405') !== -1, 'ماه و فصل جاری');
+    var ts = targetText_(city, 's', br, coef, cur);
+    ok(ts.indexOf('— خواهران') !== -1 && ts.indexOf('۱ ماهه: 186 نفر  |  ۳ ماهه: 558 نفر') !== -1 && ts.indexOf('۱ ماهه: 18 مورد  |  ۳ ماهه: 54 مورد') !== -1, 'خواهر (۶ حوزه)');
+    var tv = targetText_(city, 'v', br, coef, cur);
+    ok(tv.indexOf('👨 برادران') !== -1 && tv.indexOf('👩 خواهران') !== -1 && tv.indexOf('3,906 نفر') !== -1, 'مسئول فضای مجازی: هر دو بخش');
+    ok(targetText_(city, 'b', { b: 0, s: 6 }, coef, cur).indexOf('حوزه‌ای ثبت نشده') !== -1, 'بدون حوزه ← هشدار');
+    eq(targetText_(city, 'b', br, coef, { jy: 1405, jm: 1 }).indexOf('بهار 1405 (فروردین، اردیبهشت، خرداد)') !== -1, true, 'فصل بهار');
+    ok(unescape(encodeURIComponent(tv)).length < 4096 * 2 && tv.length < 4000, 'طول پیام زیر حد تلگرام');
+  });
+
   if (failed.length) {
     Logger.log('نتیجه: ' + passed + '/' + total + ' passed — شکست‌ها:\n' + failed.join('\n'));
   } else Logger.log(passed + ' passed');

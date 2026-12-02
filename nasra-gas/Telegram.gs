@@ -143,8 +143,8 @@ function contactKb_() {
 function mainMenuKb_(tg) {
   var u = tg ? getUserByTg_(tg) : null;
   var rows = (u && !canSubmitReports_(u))
-    ? [[{ text: MENU.MY_REPORTS }], [{ text: MENU.MY_TEACHERS }, { text: MENU.SAMPLES }]]
-    : [[{ text: MENU.NEW_REPORT }, { text: MENU.SAMPLES }], [{ text: MENU.MY_REPORTS }, { text: MENU.MY_TEACHERS }]];
+    ? [[{ text: MENU.MY_REPORTS }, { text: MENU.MY_TARGET }], [{ text: MENU.MY_TEACHERS }, { text: MENU.SAMPLES }]]
+    : [[{ text: MENU.NEW_REPORT }, { text: MENU.SAMPLES }], [{ text: MENU.MY_REPORTS }, { text: MENU.MY_TEACHERS }], [{ text: MENU.MY_TARGET }]];
   return { keyboard: rows, resize_keyboard: true };
 }
 function removeKb_() { return { remove_keyboard: true }; }
@@ -266,6 +266,7 @@ function routePrivateMessage_(msg) {
   if (text === MENU.SAMPLES) { menuSamples_(msg); return; }
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
+  if (text === MENU.MY_TARGET) { menuMyTarget_(msg); return; }
 
   if (session.state === 'reg:name') { handleRegName_(msg, session); return; }
   if (session.state === 'role:ask') { tgSend_(chatId, TXT.ROLE_USE_BUTTONS, rolesKb_()); return; }
