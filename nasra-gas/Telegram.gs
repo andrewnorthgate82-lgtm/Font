@@ -143,8 +143,8 @@ function contactKb_() {
 function mainMenuKb_(tg) {
   var u = tg ? getUserByTg_(tg) : null;
   var rows = (u && !canSubmitReports_(u))
-    ? [[{ text: MENU.MY_REPORTS }, { text: MENU.MY_TARGET }], [{ text: MENU.MY_TEACHERS }, { text: MENU.SAMPLES }]]
-    : [[{ text: MENU.NEW_REPORT }, { text: MENU.SAMPLES }], [{ text: MENU.MY_REPORTS }, { text: MENU.MY_TEACHERS }], [{ text: MENU.MY_TARGET }]];
+    ? [[{ text: MENU.MY_REPORTS }, { text: MENU.MY_TARGET }], [{ text: MENU.MY_TEACHERS }, { text: MENU.SAMPLES }], [{ text: MENU.SKYROOM }]]
+    : [[{ text: MENU.NEW_REPORT }, { text: MENU.SAMPLES }], [{ text: MENU.MY_REPORTS }, { text: MENU.MY_TEACHERS }], [{ text: MENU.MY_TARGET }, { text: MENU.SKYROOM }]];
   return { keyboard: rows, resize_keyboard: true };
 }
 function removeKb_() { return { remove_keyboard: true }; }
@@ -262,16 +262,21 @@ function routePrivateMessage_(msg) {
     tgSend_(chatId, TXT.CANCELLED, isActiveEmployee_(u) || isAdminTg_(tg) ? mainMenuKb_(tg) : removeKb_());
     return;
   }
+  if (session.state.indexOf('sky:') === 0 && Object.keys(MENU).some(function (k) { return MENU[k] === text; })) { // دکمه منو وسط فرم اسکای روم ← فرم رها می‌شود
+    clearSession_(chatId, tg); session = getSession_(chatId, tg);
+  }
   if (text === MENU.NEW_REPORT || text === MENU.NEW_REPORT_OLD) { menuNewReport_(msg); return; }
   if (text === MENU.SAMPLES) { menuSamples_(msg); return; }
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
   if (text === MENU.MY_TARGET) { menuMyTarget_(msg); return; }
+  if (text === MENU.SKYROOM) { menuSkyroom_(msg); return; }
 
   if (session.state === 'reg:name') { handleRegName_(msg, session); return; }
   if (session.state === 'role:ask') { tgSend_(chatId, TXT.ROLE_USE_BUTTONS, rolesKb_()); return; }
   if (session.state.indexOf('adm:') === 0) { handleAdminText_(msg, session); return; } // فاز ۲: ورودی‌های پنل
   if (session.state.indexOf('form:') === 0) { handleFormText_(msg, session); return; }
+  if (session.state.indexOf('sky:') === 0) { handleSkyText_(msg, session); return; } // 🖥 اسکای روم: عنوان دلخواه / کدملی
   fallbackPrivate_(msg);
 }
 
@@ -281,6 +286,7 @@ function routeGroupMessage_(msg) {
   var tg = msg.from && msg.from.id;
   if (!tg || !text) return;
   var session = getSession_(msg.chat.id, tg);
+  if (handleSkyGroupText_(msg, session)) return; // 🖥 اسکای روم: لینک کلاس یا دلیل رد (بعد از دکمه، یا Reply روی درخواست)
   if (session.state === 'review:manual') handleReviewManualText_(msg, session);
 }
 
@@ -300,6 +306,7 @@ function routeCallback_(cb) {
   if (data.indexOf('po:') === 0) return handleRoleCb_(cb, session, data); // نقش همکار (ثبت‌نام یا یک‌باره)
   if (data.indexOf('mr:') === 0) return handleMyReportsCb_(cb, session, data); // 📋 گزارش‌های من
   if (data.indexOf('mt:') === 0) return handleTargetCb_(cb, session, data); // 🎯 حدانتظار من (۱ ماهه / ۳ ماهه)
+  if (data.indexOf('sk:') === 0) return handleSkyCb_(cb, session, data); // 🖥 اسکای روم (فرم درخواست کلاس + دکمه‌های گروه ادمین‌ها)
   if (/^(ok|rj|mn|rs|rd|rb|rm|sc):/.test(data)) return handleReviewCb_(cb, session, data);
   if (data.indexOf('rq:') === 0) return handleResendCb_(cb, data); // 📨 ارسال دوباره گزارش در انتظار (یادآوری گروه)
   return handleFormCb_(cb, session, data); // بقیه کال‌بک‌ها مال فرم گزارش‌اند

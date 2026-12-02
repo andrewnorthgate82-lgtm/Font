@@ -48,13 +48,16 @@ var SHEETS = {
   RejectHistory: ['report_id', 'admin_telegram_id', 'reasons_json', 'manual_text', 'created_at'],
   Sessions: ['key', 'chat_id', 'user_id', 'state', 'data_json', 'updated_at'],
   Logs: ['ts', 'level', 'event', 'detail', 'update_id'],
-  Samples: ['class_type', 'items_json', 'updated_by', 'updated_at'] // نمونه گزارش‌ها (پست آموزشی هر نوع برنامه) — از پنل پر می‌شود
+  Samples: ['class_type', 'items_json', 'updated_by', 'updated_at'], // نمونه گزارش‌ها (پست آموزشی هر نوع برنامه) — از پنل پر می‌شود
+  ClassRequests: ['request_id', 'telegram_id', 'employee_name', 'city_id', 'title', 'start_jalali', 'end_jalali', 'class_time', 'manager_codes',
+    'status', 'group_chat_id', 'group_msg_id', 'ctrl_msg_id', 'link', 'handled_by', 'handled_at', 'note', 'created_at'] // 🖥 اسکای روم: درخواست کلاس — status: pending / sent / rejected
 };
 
 // دکمه‌های منوی اصلی همکاران (برچسب قدیمی هم پذیرفته می‌شود تا کیبوردهای قدیمی کار کنند)
 var MENU = {
   NEW_REPORT: '📝 ارسال گزارش', NEW_REPORT_OLD: '📝 ثبت گزارش جدید', SAMPLES: '📚 نمونه گزارش‌ها',
-  MY_REPORTS: '📋 گزارش‌های من', MY_TEACHERS: '👨‍🏫 مدرسان من', MY_TARGET: '🎯 حدانتظار من'
+  MY_REPORTS: '📋 گزارش‌های من', MY_TEACHERS: '👨‍🏫 مدرسان من', MY_TARGET: '🎯 حدانتظار من',
+  SKYROOM: '🖥 اسکای روم'
 };
 
 // پیشنهادهای قدم ۴ (موضوع برنامه) — همکار می‌تواند موضوع دیگری هم بنویسد. ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند)؛ اضافه کردن به آخر فهرست مشکلی ندارد.

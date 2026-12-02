@@ -11,6 +11,7 @@ var HEADER_NOTES = {
   ReportPhotos: { file_id: 'شناسه فایل در تلگرام — دست نزنید', kind: 'نوع پیوست: photo عکس، video ویدیو، document فایل، audio صوت، voice پیام صوتی، animation گیف؛ خالی = عکس (گزارش‌های قدیمی) — دست نزنید' },
   Sessions: { state: 'قدم فعلی فرم کاربر — دست نزنید', data_json: 'داده‌های فرم نیمه‌کاره — دست نزنید' },
   Samples: { class_type: 'نوع برنامه — دست نزنید', items_json: 'محتوای نمونه (از پنل /admin ← 📚 نمونه گزارش‌ها ثبت می‌شود) — دست نزنید' },
+  ClassRequests: { status: 'pending = منتظر لینک، sent = لینک فرستاده شد، rejected = رد شد', manager_codes: 'کدملی مدیران (با ویرگول)', group_msg_id: 'شماره پیام درخواست در گروه ادمین‌ها — دست نزنید', ctrl_msg_id: 'شماره پیام دکمه‌ها در گروه — دست نزنید' },
   Logs: { event: 'فقط هشدار و خطا این‌جا ثبت می‌شود؛ آمار آپدیت‌ها در کش و در ‪/status‬ است' }
 };
 
@@ -251,16 +252,18 @@ var INSTALL_MARKERS = [
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_']],
   ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook']],
+  ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
   ['Tests', ['runTests']]
 ];
 // تغییرهایی که تابع تازه‌ای نساخته‌اند (فقط داخل تابع یا ثابت قبلی‌اند): [فایل، نام تابع/ثابت، تکه‌ای که در نسخه تازه هست]
 var INSTALL_CONTENT = [
-  ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'],
+  ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'], ['Config', 'MENU', 'SKYROOM'], ['Config', 'SHEETS', 'ClassRequests'],
   ['Caption', 'formFlow_', 'target'],
   ['Telegram', 'routeCallback_', "'mt:'"], ['Telegram', 'mainMenuKb_', 'MY_TARGET'],
+  ['Telegram', 'routeCallback_', "'sk:'"], ['Telegram', 'mainMenuKb_', 'SKYROOM'], ['Telegram', 'routePrivateMessage_', 'handleSkyText_'], ['Telegram', 'routeGroupMessage_', 'handleSkyGroupText_'],
   ['Admin', 'reportSummaryLines_', 'audienceFor_'],
   ['Automation', 'cardActuals_', 'cardKey_('],
-  ['Tests', 'runTests', '۳۵)']
+  ['Tests', 'runTests', '۳۶)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

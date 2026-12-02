@@ -816,6 +816,7 @@ function installPhase4() {
   Logger.log('ستون‌های score ، score_by و notice_msg_id (امتیاز ۱ تا ۵ هر گزارش) به برگه Reports اضافه شد.');
   Logger.log('برگه Samples (نمونه گزارش‌ها) آماده است؛ نمونه‌ها را از پنل /admin ← 📚 نمونه گزارش‌ها ثبت کنید.');
   Logger.log('همکاران فعال: ' + active.length + ' — بدون نقش: ' + noPos + ' (نقش را در برگه Users، ستون position از فهرست کشویی بگذارید، یا در پنل /admin ← کاربران؛ وگرنه بات دفعه بعد که از منو استفاده کنند، یک بار از خودشان می‌پرسد)');
+  Logger.log('🖥 اسکای روم: برگه ClassRequests (درخواست‌های کلاس آنلاین و لینک‌های ارسال‌شده) آماده است.');
   Logger.log('📑 کارنامه: ستون‌های hoze_b و hoze_s (تعداد حوزه برادر/خواهر) در برگه Cities' + (hz ? ' — ' + hz + ' خانه خالی با عدد نظام‌نامه پر شد' : ' آماده است') + '؛ ضرایب در Settings ← card_coefs');
   Logger.log('حالا runTests را Run کنید و بعد Deploy ← Manage deployments ← Edit ← New version ← Deploy.');
 }

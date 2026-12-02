@@ -837,6 +837,27 @@ function runTests() {
     eq(activeSheets_({ 7: res }, [{ city_id: 7, name: 'ناحیه آزمایشی' }], S3, 7).length, 1, 'اکسل یک ناحیه = یک برگه');
   });
 
+  check('۳۶) 🖥 اسکای روم: منو، کدملی، تاریخ پایان، تقویم و متن درخواست (عیناً قالب)', function () {
+    function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    var full = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
+    ok(full.indexOf(MENU.SKYROOM) !== -1 && MENU.SKYROOM === '🖥 اسکای روم', 'دکمه «🖥 اسکای روم» در منو');
+    eq(skyMenuKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('|'), '📝 درخواست کلاس|📘 آموزش مدیریت کلاس', 'دو دکمه اسکای روم');
+    ok(nationalCodeValid_('0011788501') && !nationalCodeValid_('0011788502') && !nationalCodeValid_('1111111111') && !nationalCodeValid_('12345'), 'کنترل کدملی');
+    var pc = parseNationalCodes_('۰۰۱۱۷۸۸۵۰۱، 12345\n11788501');
+    eq(pc.ok.join(',') + '|' + pc.bad.join(','), '0011788501,0011788501|12345', 'ارقام فارسی + صفرهای اول جاافتاده + کد نادرست');
+    eq([skyEndOf_(14050829, 'd'), skyEndOf_(14050829, 'w'), skyEndOf_(14050829, 'm'), skyEndOf_(14050829, 'q'), skyEndOf_(14050631, 'm'), skyEndOf_(14051220, 'q')].join(','),
+      '14050829,14050906,14050929,14051129,14050730,14060320', 'پایان: ۱ روز / ۱ هفته / ۱ ماه / ۳ ماه (روز ۳۱ ← ۳۰ ، گذر سال)');
+    eq(skyWeekCol_(1405, 7, 29) + ',' + skyWeekCol_(1405, 7, 26), '4,1', 'ستون روز هفته (۲۹ مهر ۱۴۰۵ = چهارشنبه)');
+    eq(skyRequestText_({ title: 'سواد رسانه عمومی', start: 14050829, end: 14050906, time: '21:00', codes: ['0011788501'] }),
+      'درخواست کلاس آنلاين\n👨🏻‍💻عنوان کلاس: سواد رسانه عمومی\n📅تاریخ برگزاری: ۱۴۰۵/۰۸/۲۹ لغایت ۱۴۰۵/۰۹/۰۶\n⌚️ساعت برگزاری: 21:00\n👤کدملی مدیران:\n0011788501\n\n@Mhsh1371', 'متن درخواست عیناً قالب');
+    ok(skyRequestText_({ title: 'x', start: 14050829, end: 14050829, time: '09:30', codes: ['0011788501', '0012345679'] }).indexOf('📅تاریخ برگزاری: ۱۴۰۵/۰۸/۲۹\n') !== -1, 'کلاس یک‌روزه: یک تاریخ');
+    var cal = skyCalendarRows_(1405, 8, 14050810, 14060810, 'sk:s:', 'sk:c:s:'), flat = [].concat.apply([], cal);
+    ok(cal.slice(2).every(function (r) { return r.length === 7; }), 'هر ردیف تقویم ۷ روز');
+    ok(flat.filter(function (b) { return /^sk:s:/.test(b.callback_data); }).length === 21 && flat[0].callback_data === 'sk:n' && flat[2].callback_data === 'sk:c:s:1405:9', 'روزهای قبل از زودترین تاریخ غیرفعال؛ ماه قبل بسته، ماه بعد باز');
+    flat.concat([].concat.apply([], skyCtrlKb_(999999999, false).inline_keyboard)).forEach(function (b) { ok(bytes(b.callback_data) <= 64, 'طول ' + b.callback_data); });
+    ok(SKY_GUIDE_DEFAULT.indexOf('https://lms.nasraa.ir/') !== -1 && SKY_GUIDE_DEFAULT.indexOf('افقی') !== -1, 'متن آموزش مدیریت کلاس');
+  });
+
   if (failed.length) {
     Logger.log('نتیجه: ' + passed + '/' + total + ' passed — شکست‌ها:\n' + failed.join('\n'));
   } else Logger.log(passed + ' passed');
