@@ -249,16 +249,31 @@ var INSTALL_MARKERS = [
   ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_']],
-  ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_']],
+  ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook']],
   ['Tests', ['runTests']]
 ];
+// تغییرهایی که تابع تازه‌ای نساخته‌اند (فقط داخل تابع یا ثابت قبلی‌اند): [فایل، نام تابع/ثابت، تکه‌ای که در نسخه تازه هست]
+var INSTALL_CONTENT = [
+  ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'],
+  ['Caption', 'formFlow_', 'target'],
+  ['Telegram', 'routeCallback_', "'mt:'"], ['Telegram', 'mainMenuKb_', 'MY_TARGET'],
+  ['Admin', 'reportSummaryLines_', 'audienceFor_'],
+  ['Automation', 'cardActuals_', 'cardKey_('],
+  ['Tests', 'runTests', '۳۴)']
+];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();
-  var out = [];
+  var out = [], bad = {};
   INSTALL_MARKERS.forEach(function (m) {
     var miss = m[1].filter(function (n) { return typeof g[n] === 'undefined'; });
-    if (miss.length) out.push('❌ فایل ' + m[0] + (miss.length === m[1].length ? ' پیدا نشد (یا کامل جا افتاده)' : ' ناقص یا نسخه قدیمی است') + ' — نبود: ' + miss.join('، '));
+    if (miss.length) { bad[m[0]] = 1; out.push('❌ فایل ' + m[0] + (miss.length === m[1].length ? ' پیدا نشد (یا کامل جا افتاده)' : ' ناقص یا نسخه قدیمی است') + ' — نبود: ' + miss.join('، ')); }
+  });
+  INSTALL_CONTENT.forEach(function (c) {
+    if (bad[c[0]]) return; // همین فایل بالاتر گزارش شده
+    var v = g[c[1]], src = '';
+    try { src = typeof v === 'function' ? String(v) : JSON.stringify(v) || ''; } catch (e) { src = ''; }
+    if (src.indexOf(c[2]) === -1) { bad[c[0]] = 1; out.push('❌ فایل ' + c[0] + ' نسخه قدیمی است (' + c[1] + ' هنوز تغییر تازه را ندارد) — نسخه کامل تازه را بچسبان.'); }
   });
   return out;
 }

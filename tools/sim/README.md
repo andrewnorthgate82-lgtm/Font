@@ -14,3 +14,4 @@
     node tools/sim/scenario_span.js    # آمار و اکسل بازه دلخواه: گزینه آماده / تقویم / تایپ دو تاریخ
     node tools/sim/scenario_card.js    # صدور کارنامه: ۳ ماهه / بازه دلخواه / ماه ← ناحیه ← خواهر/برادر/تجمیعی
     node tools/sim/scenario_target.js  # 🎯 حدانتظار من: منوی همکاران ← دکمه ۱ ماهه / ۳ ماهه ← حد انتظار بخش خود
+    node tools/sim/scenario_install.js # checkInstall: فایل قدیمی‌ای که تابع تازه ندارد یا تغییر داخل تابعش را ندارد پیدا شود
