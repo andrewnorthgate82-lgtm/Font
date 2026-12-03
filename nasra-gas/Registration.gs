@@ -143,7 +143,7 @@ function handleRegDecisionCb_(cb, data) {
   var city = getCityById_(user.city_id), pos = positionOf_(user.position), ut = num_(user.telegram_id);
   var text = '🎉 ثبت‌نام شما تایید شد!\nنام: ' + user.full_name + '\nشهرستان: ' + (city ? city.name : '');
   if (!pos) { tgSend_(ut, text, removeKb_()); askRole_(ut, ut, 'menu', TXT.ASK_ROLE); return; } // درخواست‌های قدیمیِ بدون نقش
-  tgSend_(ut, text + '\nنقش: ' + pos + '\n' + (canSubmitReports_(user) ? 'از منوی زیر انتخاب کنید:' : TXT.NO_REPORT_ROLE), mainMenuKb_(ut));
+  tgSend_(ut, text + '\nنقش: ' + pos + '\n' + (canSubmitReports_(user) ? 'از منوی زیر انتخاب کنید:' : noReportRoleText_(user)), mainMenuKb_(ut));
 }
 
 // ---------- نقش همکار (فقط یک بار؛ تغییرِ بعدی فقط با ادمین) ----------
@@ -168,11 +168,13 @@ function handleRoleCb_(cb, s, data) {
   tgEdit_(chatId, mid, '🎖 نقش شما: ' + (positionOf_(fresh.position) || pos) + ' ✅', null);
   if (next === 'reg') { submitRegistration_(chatId, tg); return; }
   if (next === 'report') { startReport_(chatId, tg, fresh); return; }
+  var fkey = next === 'my' ? 'myreports' : next === 'target' ? 'target' : '';
+  if (fkey && !featureAllowed_(fresh, fkey)) { tgSend_(chatId, noFeatureText_(fkey), mainMenuKb_(tg)); return; } // 🔐 این بخش برای نقش تازه بسته است
   if (next === 'my') { tgSend_(chatId, 'منوی شما به‌روز شد 👇', mainMenuKb_(tg)); showMyMonths_(chatId, tg, 0); return; }
   if (next === 'target') { tgSend_(chatId, 'منوی شما به‌روز شد 👇', mainMenuKb_(tg)); tgSend_(chatId, TARGET_ASK, targetKb_(0)); return; }
   sendMainMenu_(chatId, tg);
 }
-function sendNoReportRole_(chatId, tg) { tgSend_(chatId, TXT.NO_REPORT_ROLE, mainMenuKb_(tg)); }
+function sendNoReportRole_(chatId, tg) { tgSend_(chatId, noReportRoleText_(getUserByTg_(tg)), mainMenuKb_(tg)); }
 
 // ---------- منوی اصلی کارمند ----------
 function menuNewReport_(msg) {

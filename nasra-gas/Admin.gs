@@ -142,6 +142,7 @@ function adminPanelKb_(tg) {
   if (isSuperTg_(tg)) {
     rows.push([btn_('📣 پیام همگانی', 'A:b'), btn_('💾 بکاپ و خودکارها', 'A:k')]);
     rows.push([btn_('🛡 ادمین‌ها', 'A:a'), btn_('📡 کانال‌ها', 'A:c')]);
+    rows.push([btn_('🔐 دسترسی نقش‌ها', 'A:q')]);
   }
   rows.push([btn_('✖️ بستن پنل', 'A:x')]);
   return ikb_(rows);
@@ -264,6 +265,13 @@ function handleAdminCb_(cb, s, data) {
   if (/^(b|ba|bm|bc|bC|bs|k|kb|kr|kt)$/.test(p)) {
     if (!isSuperTg_(tg)) { tgAnswerCb_(cb.id, 'این بخش فقط برای سوپرادمین است.', true); return; }
     handlePhase3Cb_(cb, s, prev, p, a, chatId, tg, mid);
+    return;
+  }
+
+  // 🔐 دسترسی نقش‌ها + 🔒 بستن موقت ارسال گزارش (فقط سوپرادمین)
+  if (/^(q|ql|qt|qa|qo|qu|qU|qc|qd|qm|qp|qr|qf|qz|qn|qS|qx)$/.test(p)) {
+    if (!isSuperTg_(tg)) { tgAnswerCb_(cb.id, 'این بخش فقط برای سوپرادمین است.', true); return; }
+    handleAccessCb_(cb, s, p, a, b, chatId, tg, mid);
     return;
   }
 
@@ -453,6 +461,18 @@ function handleAdminText_(msg, s) {
     saveSession_(chatId, tg, s);
     tgSend_(chatId, '👁 پیش‌نمایش پیام همگانی — گیرندگان: ' + d.label + ' (' + ids.length + ' نفر)\n—\n📣 پیام از معاونت نسرا:\n\n' + body + '\n—',
       ikb_([[btn_('✅ ارسال برای ' + ids.length + ' نفر', 'A:bs')], [btn_('✏️ نوشتن دوباره', 'A:b'), btn_('❌ انصراف', 'A:m')]]));
+    return;
+  }
+  if (st === 'adm:lockMsg') { // ✍️ پیام بستن ارسال گزارش
+    if (!isSuperTg_(tg)) { clearSession_(chatId, tg); tgSend_(chatId, TXT.NO_ACCESS); return; }
+    var lm = String(msg.text || '').trim(), L0 = submitLock_();
+    if (!L0) { clearSession_(chatId, tg); tgSend_(chatId, 'ارسال گزارش الان بسته نیست؛ اول نقش‌ها را ببندید.'); showLockPanel_(chatId, 0); return; }
+    if (lm.length > 300) { tgSend_(chatId, '⚠️ متن ' + lm.length + ' حرف است؛ حداکثر ۳۰۰ حرف. کوتاه‌ترش کنید و دوباره بفرستید.'); return; }
+    clearSession_(chatId, tg);
+    L0.msg = lm === '-' || lm === '−' ? '' : lm;
+    saveSubmitLock_(L0, tg, L0.msg ? 'msg' : 'msg-clear');
+    tgSend_(chatId, L0.msg ? '✅ پیام ذخیره شد.' : '✅ پیام حذف شد (متن پیش‌فرض نشان داده می‌شود).');
+    showLockPanel_(chatId, 0);
     return;
   }
   if (st === 'adm:addChannel') {
@@ -1630,4 +1650,171 @@ function handleSampleMsg_(msg, s) {
   s.data = d; saveSession_(chatId, tg, s);
   if (!sameAlbum) tgSend_(chatId, '📥 دریافت شد. پیام بعدی را بفرستید یا ذخیره کنید:',
     ikb_([[btn_('✅ ذخیره', 'A:es'), btn_('❌ انصراف', 'A:et:' + num_(d.i))]]));
+}
+
+// ---------- 🔐 دسترسی نقش‌ها (فقط سوپرادمین) ----------
+// A:q خانه ؛ A:ql بستن/باز کردن ارسال (A:qt:i نقش ، A:qa همه بسته ، A:qo همه باز ، A:qu زمان ← A:qU:0|t ، A:qc تقویم ← A:qd:روز ، A:qm پیام)
+// A:qp نقش‌ها ← A:qr:i امکانات ← A:qf:i:j باز/بسته ، A:qz:i تنظیم اولیه ؛ A:qn اطلاع به همکاران ← A:qS:a|l ؛ A:qx بی‌اثر (خانه خالی تقویم)
+function saveSubmitLock_(L, byTg, what) {
+  if (!L || !L.roles || !L.roles.length) deleteSetting_('submit_lock');
+  else {
+    L.by = num_(byTg); L.at = nowStr_();
+    setSetting_('submit_lock', JSON.stringify({ roles: L.roles, until: num_(L.until), msg: L.msg || '', by: L.by, at: L.at }), '🔒 بستن موقت ارسال گزارش — فقط از پنل ← 🔐 دسترسی نقش‌ها تغییر دهید');
+  }
+  log_('warn', 'submit-lock', what + ' → ' + lockStatusLine_(L && L.roles && L.roles.length ? L : null) + ' (by ' + byTg + ')', '');
+}
+function saveRolePerms_(m, byTg, what) {
+  setSetting_('role_perms', JSON.stringify(m), '🔐 امکانات بسته هر نقش — فقط از پنل ← 🔐 دسترسی نقش‌ها تغییر دهید');
+  log_('warn', 'role-perms', what + ' (by ' + byTg + ')', '');
+}
+function deniedText_(i) {
+  var d = rolePermsMap_()[String(i)] || [];
+  return d.length ? d.map(function (k) { return PERM_LABELS[PERM_KEYS.indexOf(k)]; }).filter(String).join('، ') : 'همه باز';
+}
+function accessBackRow_() { return [btn_('↩️ دسترسی نقش‌ها', 'A:q'), btn_('🏠 پنل اصلی', 'A:m')]; }
+function showAccessHome_(chatId, mid) {
+  var lines = POSITION_ORDER.map(function (i) { return '• ' + POSITIONS[i] + ': ' + (deniedText_(i) === 'همه باز' ? 'همه امکانات باز ✅' : '⛔️ ' + deniedText_(i)); });
+  panelOut_(chatId, mid, '🔐 دسترسی نقش‌ها\n\n🔒 ارسال گزارش: ' + lockStatusLine_() + '\n\n⚙️ امکانات بسته هر نقش:\n' + lines.join('\n'),
+    ikb_([[btn_('🔒 باز و بسته کردن ارسال گزارش', 'A:ql')], [btn_('⚙️ دسترسی‌های هر نقش', 'A:qp')], [btn_('📣 اطلاع به همکاران', 'A:qn')], [homeRow_()[0]]]));
+}
+function showLockPanel_(chatId, mid) {
+  var L = submitLock_(), rows = [];
+  POSITION_ORDER.forEach(function (i) {
+    if (roleDenied_(i, 'report')) rows.push([btn_('➖ ' + POSITIONS[i] + ' (ارسال گزارش ندارد)', 'A:qt:' + i)]);
+    else rows.push([btn_((L && L.roles.indexOf(i) !== -1 ? '⛔️ ' : '✅ ') + POSITIONS[i], 'A:qt:' + i)]);
+  });
+  rows.push([btn_('⛔️ بستن برای همه', 'A:qa'), btn_('✅ باز کردن برای همه', 'A:qo')]);
+  if (L) rows.push([btn_('⏱ زمان باز شدن', 'A:qu'), btn_('✍️ پیام به همکاران', 'A:qm')]);
+  rows.push([btn_('📣 اطلاع به همکاران', 'A:qn')], accessBackRow_());
+  panelOut_(chatId, mid, '🔒 باز و بسته کردن ارسال گزارش\n\nوضعیت: ' + lockStatusLine_(L) +
+    (L ? '\n✍️ پیام به همکاران: ' + (L.msg ? '«' + L.msg + '»' : '(متن پیش‌فرض)') : '') +
+    '\n\nروی هر نقش بزنید تا ارسال گزارش تازه برایش بسته (⛔️) یا باز (✅) شود.' +
+    (L && !num_(L.until) ? '\nبرای باز شدن خودکار، «⏱ زمان باز شدن» را بزنید.' : '') +
+    '\n\nℹ️ گزارش‌های فرستاده‌شده مثل همیشه بررسی می‌شوند. اصلاح گزارش ردشده و ویرایش گزارش در انتظار بررسی همیشه آزاد است. بعد از هر تغییر، با «📣 اطلاع به همکاران» خبر بدهید.', ikb_(rows));
+}
+function showRolePerms_(chatId, mid, i) {
+  var rows = PERM_KEYS.map(function (k, j) { return [btn_((roleDenied_(i, k) ? '⛔️ ' : '✅ ') + PERM_LABELS[j], 'A:qf:' + i + ':' + j)]; });
+  rows.push([btn_('♻️ تنظیم اولیه این نقش', 'A:qz:' + i)], [btn_('↩️ نقش‌ها', 'A:qp'), btn_('🏠 پنل اصلی', 'A:m')]);
+  panelOut_(chatId, mid, '⚙️ دسترسی‌های «' + POSITIONS[i] + '»\nروی هر مورد بزنید تا باز (✅) یا بسته (⛔️) شود. مورد بسته از منوی این نقش برداشته می‌شود.' +
+    (positionSide_(POSITIONS[i]) === 'v' && !roleDenied_(i, 'report') ? '\n\nℹ️ گزارش‌های این نقش در آمار و کارنامه فقط در «👥 تجمیعی» شمرده می‌شوند (نه برادران یا خواهران).' : '') +
+    '\n\nمنوی همکاران با اولین پیام بعدی بات به‌روز می‌شود؛ برای به‌روز شدن همه، «📣 اطلاع به همکاران» را بزنید.', ikb_(rows));
+}
+function accessNotifyText_() {
+  var L = submitLock_(), t = '🔐 اطلاعیه ارسال گزارش\n\n';
+  if (L) {
+    t += (lockCoversAll_(L) ? '🔒 ارسال گزارش تازه فعلاً بسته است.' : '🔒 ارسال گزارش تازه برای این نقش‌ها فعلاً بسته است:\n' + L.roles.map(function (i) { return '• ' + POSITIONS[i]; }).join('\n')) + '\n' +
+      (L.msg ? L.msg + '\n' : '') + (num_(L.until) ? '⏱ باز شدن خودکار: ' + lockUntilText_(L) : '⏱ زمان باز شدن بعداً اعلام می‌شود.') +
+      '\nاصلاح گزارش ردشده و ویرایش گزارش در انتظار بررسی آزاد است.';
+  } else t += '✅ ارسال گزارش باز است؛ می‌توانید گزارش‌هایتان را بفرستید.';
+  return t + '\n\nمنوی پایین ربات شما هم به‌روز شد 👇';
+}
+function lockRecipients_(onlyLocked) {
+  var L = submitLock_();
+  return broadcastRecipients_(readTable_('Users'), [], 'all').filter(function (id) {
+    return !onlyLocked || !!(L && submitLockedFor_(getUserByTg_(id), L));
+  });
+}
+function handleAccessCb_(cb, s, p, a, b, chatId, tg, mid) {
+  if (p === 'qx') { tgAnswerCb_(cb.id); return; }
+  if (p === 'q') { tgAnswerCb_(cb.id); showAccessHome_(chatId, mid); return; }
+  if (p === 'ql') { tgAnswerCb_(cb.id); showLockPanel_(chatId, mid); return; }
+  var L = submitLock_() || { roles: [], until: 0, msg: '' };
+  if (p === 'qt') {
+    var i = num_(a);
+    if (!/^\d$/.test(String(a)) || !POSITIONS[i]) { tgAnswerCb_(cb.id, 'نقش پیدا نشد.', true); return; }
+    if (roleDenied_(i, 'report')) { tgAnswerCb_(cb.id, 'این نقش در «⚙️ دسترسی‌های هر نقش» اصلاً ارسال گزارش ندارد.', true); return; }
+    var k = L.roles.indexOf(i);
+    if (k === -1) L.roles.push(i); else L.roles.splice(k, 1);
+    saveSubmitLock_(L, tg, (k === -1 ? 'close ' : 'open ') + POSITIONS[i]);
+    tgAnswerCb_(cb.id, (k === -1 ? '⛔️ بسته شد: ' : '✅ باز شد: ') + POSITIONS[i]);
+    showLockPanel_(chatId, mid);
+    return;
+  }
+  if (p === 'qa' || p === 'qo') {
+    L.roles = p === 'qa' ? reportRoles_() : [];
+    if (p === 'qo') { L.until = 0; L.msg = ''; }
+    saveSubmitLock_(L, tg, p === 'qa' ? 'close all' : 'open all');
+    tgAnswerCb_(cb.id, p === 'qa' ? '⛔️ ارسال گزارش برای همه بسته شد' : '✅ ارسال گزارش برای همه باز شد');
+    showLockPanel_(chatId, mid);
+    return;
+  }
+  if (/^(qu|qU|qc|qd|qm)$/.test(p) && !L.roles.length) { tgAnswerCb_(cb.id, 'ارسال گزارش الان بسته نیست؛ اول نقش‌ها را ببندید.', true); showLockPanel_(chatId, mid); return; }
+  if (p === 'qu') {
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '⏱ ارسال گزارش کی خودکار باز شود؟\nالان: ' + (num_(L.until) ? lockUntilText_(L) : 'تا اطلاع ثانوی'),
+      ikb_([[btn_('♾ تا اطلاع ثانوی', 'A:qU:0')], [btn_('🌙 تا پایان امروز (فردا باز شود)', 'A:qU:t')], [btn_('📅 انتخاب روز باز شدن از تقویم', 'A:qc')], [btn_('↩️ بازگشت', 'A:ql')]]));
+    return;
+  }
+  if (p === 'qU' || p === 'qd') {
+    var until = p === 'qd' ? num_(a) : a === 't' ? offsetKey_(1) : 0;
+    if (p === 'qd' && (!validDateKey_(until) || until <= todayKey_())) { tgAnswerCb_(cb.id, 'روز باید از فردا به بعد باشد.', true); return; }
+    L.until = until;
+    saveSubmitLock_(L, tg, 'until ' + (until || 'none'));
+    tgAnswerCb_(cb.id, until ? '⏱ باز شدن خودکار: ' + faNum_(keyText_(until)) : '♾ تا اطلاع ثانوی');
+    showLockPanel_(chatId, mid);
+    return;
+  }
+  if (p === 'qc') {
+    var min = offsetKey_(1), max = offsetKey_(365), cur = a ? dateKey_(a, b, 1) : (num_(L.until) || min);
+    var cm = keyToJalali_(Math.max(Math.floor(cur / 100) * 100 + 1, Math.floor(min / 100) * 100 + 1));
+    var rows = skyCalendarRows_(cm.jy, cm.jm, min, max, 'A:qd:', 'A:qc:').map(function (r) {
+      return r.map(function (x) { return x.callback_data === 'sk:n' ? btn_(x.text, 'A:qx') : x; });
+    });
+    rows.push([btn_('↩️ بازگشت', 'A:qu')]);
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '📅 ارسال گزارش از چه روزی دوباره باز شود؟\n(از ساعت ۰۰:۰۰ همان روز)', ikb_(rows));
+    return;
+  }
+  if (p === 'qm') {
+    s.state = 'adm:lockMsg'; s.data = {}; saveSession_(chatId, tg, s);
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '✍️ پیامی که همکاران هنگام زدن «📝 ارسال گزارش» می‌بینند را بنویسید (حداکثر ۳۰۰ حرف).\nمثلاً: ارسال گزارش برای جمع‌بندی ماهانه بسته است.\n\nبرای حذف پیام فعلی فقط یک خط تیره - بفرستید.' +
+      (L.msg ? '\n\nپیام فعلی: «' + L.msg + '»' : ''), ikb_([[btn_('↩️ انصراف', 'A:ql')]]));
+    return;
+  }
+  if (p === 'qp') {
+    tgAnswerCb_(cb.id);
+    var prow = positionButtons_('A:qr:', function (i) { var d = (rolePermsMap_()[String(i)] || []).length; return POSITIONS[i] + (d ? ' (⛔️ ' + d + ' بسته)' : ' (همه باز)'); });
+    prow.push(accessBackRow_());
+    panelOut_(chatId, mid, '⚙️ دسترسی‌های هر نقش — کدام نقش؟', ikb_(prow));
+    return;
+  }
+  if (p === 'qr' || p === 'qf' || p === 'qz') {
+    var ri = num_(a);
+    if (!/^\d$/.test(String(a)) || !POSITIONS[ri]) { tgAnswerCb_(cb.id, 'نقش پیدا نشد.', true); return; }
+    if (p === 'qr') { tgAnswerCb_(cb.id); showRolePerms_(chatId, mid, ri); return; }
+    var m = JSON.parse(JSON.stringify(rolePermsMap_())), cur0 = m[String(ri)] || [];
+    if (p === 'qz') {
+      m[String(ri)] = (PERM_DEFAULT_DENY[String(ri)] || []).slice();
+      saveRolePerms_(m, tg, 'reset ' + POSITIONS[ri]);
+      tgAnswerCb_(cb.id, '♻️ تنظیم اولیه برگشت');
+    } else {
+      var key = PERM_KEYS[num_(b)];
+      if (!key) { tgAnswerCb_(cb.id, 'گزینه نامعتبر است.', true); return; }
+      var at = cur0.indexOf(key);
+      if (at === -1) cur0.push(key); else cur0.splice(at, 1);
+      m[String(ri)] = cur0;
+      saveRolePerms_(m, tg, (at === -1 ? 'deny ' : 'allow ') + key + ' for ' + POSITIONS[ri]);
+      tgAnswerCb_(cb.id, (at === -1 ? '⛔️ بسته شد: ' : '✅ باز شد: ') + PERM_LABELS[num_(b)]);
+    }
+    showRolePerms_(chatId, mid, ri);
+    return;
+  }
+  if (p === 'qn') {
+    var Ln = submitLock_(), nAll = lockRecipients_(false).length, nrows = [[btn_('👥 همه همکاران فعال (' + nAll + ' نفر)', 'A:qS:a')]];
+    if (Ln && !lockCoversAll_(Ln)) nrows.push([btn_('🎯 فقط نقش‌های بسته (' + lockRecipients_(true).length + ' نفر)', 'A:qS:l')]);
+    nrows.push(accessBackRow_());
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '📣 اطلاع به همکاران — این پیام فرستاده می‌شود و منوی پایین هر نفر هم به‌روز می‌شود:\n—\n📣 پیام از معاونت نسرا:\n\n' + accessNotifyText_() + '\n—\nبرای چه کسانی؟', ikb_(nrows));
+    return;
+  }
+  if (p === 'qS') {
+    var ids = lockRecipients_(a === 'l');
+    var q = enqueueBroadcast_(tg, accessNotifyText_(), ids, a === 'l' ? 'اطلاعیه ارسال گزارش — نقش‌های بسته' : 'اطلاعیه ارسال گزارش — همه همکاران');
+    if (!q.ok) { tgAnswerCb_(cb.id, q.msg, true); return; }
+    tgAnswerCb_(cb.id, 'در صف ارسال قرار گرفت');
+    panelOut_(chatId, mid, '✅ اطلاعیه برای ' + q.count + ' نفر در صف ارسال قرار گرفت.\nارسال تا ۱–۲ دقیقه دیگر شروع می‌شود و پایانش را همین‌جا خبر می‌دهم.', ikb_([accessBackRow_()[0], homeRow_()[0]]));
+    return;
+  }
+  tgAnswerCb_(cb.id);
 }

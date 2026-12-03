@@ -79,8 +79,73 @@ function positionOf_(raw) { // متن نقش ← همان نام استاندا�
   for (var i = 0; i < POSITIONS.length; i++) if (normCmp_(POSITIONS[i]) === n) return POSITIONS[i];
   return '';
 }
-// «مسئول فضای مجازی» گزارش نمی‌فرستد (فقط عملکرد برادران/خواهران ناحیه را می‌بیند)؛ همکار قدیمیِ بدون نقش، اولین بار که از منو استفاده کند نقشش پرسیده می‌شود
-function canSubmitReports_(u) { return positionSide_(u && u.position) !== 'v'; }
+// ارسال گزارش طبق «🔐 دسترسی نقش‌ها» (تنظیم اولیه: «مسئول فضای مجازی» گزارش نمی‌فرستد)؛ همکار قدیمیِ بدون نقش، اولین بار که از منو استفاده کند نقشش پرسیده می‌شود
+function canSubmitReports_(u) { return featureAllowed_(u, 'report'); }
+
+// ---------- 🔐 دسترسی نقش‌ها (پنل ← 🔐 دسترسی نقش‌ها — فقط سوپرادمین) ----------
+// امکانات منوی همکاران. ترتیب را عوض نکنید (دکمه‌های پنل با شماره کار می‌کنند).
+var PERM_KEYS = ['report', 'samples', 'myreports', 'teachers', 'target', 'sky'];
+var PERM_LABELS = ['📝 ارسال گزارش', '📚 نمونه گزارش‌ها', '📋 گزارش‌های من', '👨‍🏫 مدرسان من', '🎯 حدانتظار من', '🖥 اسکای روم'];
+// تنظیم اولیه: امکاناتِ بسته هر نقش (کلید = شماره نقش در POSITIONS) — همان قانون قبلی
+var PERM_DEFAULT_DENY = { '0': ['report'] };
+var ROLE_PERMS_OVERRIDE = null; // فقط runTests (تا تنظیم واقعی ادمین روی تست اثر نگذارد)
+// Settings.role_perms = {"شماره نقش": ["امکانِ بسته", …]} ؛ نبودِ آن یعنی تنظیم اولیه
+function rolePermsMap_() {
+  if (ROLE_PERMS_OVERRIDE) return ROLE_PERMS_OVERRIDE;
+  var raw = getSetting_('role_perms'), m = null;
+  if (raw) { try { m = JSON.parse(raw); } catch (e) { m = null; } }
+  return m && typeof m === 'object' ? m : PERM_DEFAULT_DENY;
+}
+function roleDenied_(posIdx, key) { var d = rolePermsMap_()[String(posIdx)]; return !!(d && d.indexOf(key) !== -1); }
+function posIndex_(u) { return POSITIONS.indexOf(positionOf_(u && u.position)); }
+// بدون نقش ← آزاد (نقشش هنگام استفاده پرسیده می‌شود) ؛ ادمینِ بدون ردیف کاربر هم آزاد
+function featureAllowed_(u, key) { var i = posIndex_(u); return i === -1 || !roleDenied_(i, key); }
+function noFeatureText_(key) { return '⛔️ بخش «' + PERM_LABELS[PERM_KEYS.indexOf(key)] + '» برای نقش شما فعال نیست.\nمنوی شما به‌روز شد 👇'; }
+// پیام «ارسال گزارش برای نقش شما نیست» — برای فضای مجازی همان متن قبلی
+function noReportRoleText_(u) {
+  var pos = positionOf_(u && u.position);
+  if (positionSide_(pos) === 'v' && featureAllowed_(u, 'myreports')) return TXT.NO_REPORT_ROLE;
+  return 'ℹ️ ارسال گزارش برای نقش شما' + (pos ? ' («' + pos + '»)' : '') + ' فعال نیست.' +
+    (featureAllowed_(u, 'myreports') ? '\nعملکرد ناحیه را از «' + MENU.MY_REPORTS + '» ببینید.' : '');
+}
+
+// ---------- 🔒 بستن موقت ارسال گزارش (Settings.submit_lock) ----------
+// {roles: [شماره نقش‌های بسته], until: کلید روزِ باز شدن خودکار (مثل 14050925، ساعت ۰۰:۰۰) یا 0 = تا اطلاع ثانوی, msg, by, at}
+// فقط «گزارش تازه» را می‌بندد؛ اصلاح گزارش ردشده و ویرایش گزارش در انتظار آزاد است. با رسیدن until خودبه‌خود باز است.
+function submitLockRaw_() {
+  var raw = getSetting_('submit_lock'), L = null;
+  if (raw) { try { L = JSON.parse(raw); } catch (e) { L = null; } }
+  return L && L.roles && L.roles.length ? L : null;
+}
+function submitLock_() { // قفلِ در حال اجرا یا null (زمانش گذشته = باز)
+  var L = submitLockRaw_();
+  return L && !(num_(L.until) && todayKey_() >= num_(L.until)) ? L : null;
+}
+function reportRoles_() { // نقش‌هایی که اصلاً اجازه ارسال گزارش دارند
+  var out = [];
+  for (var i = 0; i < POSITIONS.length; i++) if (!roleDenied_(i, 'report')) out.push(i);
+  return out;
+}
+function lockCoversAll_(L) { return reportRoles_().every(function (i) { return L.roles.indexOf(i) !== -1; }); }
+// قفلِ مربوط به این همکار یا null — همکارِ بدون نقش فقط وقتی «همه» بسته است
+function submitLockedFor_(u, L) {
+  if (L === undefined) L = submitLock_();
+  if (!L) return null;
+  var i = posIndex_(u);
+  return (i === -1 ? lockCoversAll_(L) : L.roles.indexOf(i) !== -1) ? L : null;
+}
+function lockUntilText_(L) { return num_(L.until) ? faNum_(keyText_(L.until)) + ' (ساعت ۰۰:۰۰)' : ''; }
+function lockStatusLine_(L) { // یک سطر وضعیت برای پنل و /status
+  if (L === undefined) L = submitLock_();
+  if (!L) return '✅ باز برای همه نقش‌ها';
+  var who = lockCoversAll_(L) ? 'همه نقش‌ها' : L.roles.length + ' نقش (' + L.roles.map(function (i) { return POSITIONS[i]; }).join('، ') + ')';
+  return '⛔️ بسته برای ' + who + (num_(L.until) ? ' — باز شدن خودکار: ' + lockUntilText_(L) : ' — تا اطلاع ثانوی');
+}
+function submitLockText_(L) {
+  return '🔒 ارسال گزارش تازه فعلاً بسته است.\n' + (L.msg ? L.msg + '\n' : '') +
+    (num_(L.until) ? '⏱ باز شدن خودکار: ' + lockUntilText_(L) : '⏱ زمان باز شدن بعداً اعلام می‌شود.') +
+    '\n\nگزارش‌های قبلی شما مثل همیشه بررسی می‌شوند. اصلاح گزارش ردشده و ویرایش گزارش در انتظار بررسی آزاد است.';
+}
 function positionSide_(raw) { // 's' خواهر ، 'b' برادر ، 'v' فضای مجازی ، '' بدون نقش
   var p = positionOf_(raw);
   if (!p) return '';

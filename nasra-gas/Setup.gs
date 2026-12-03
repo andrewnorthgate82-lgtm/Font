@@ -235,12 +235,13 @@ function handleStatus_(msg) {
     '• برآورد تماس‌های امروز به تلگرام (سقف رایگان گوگل حدود ۲۰٬۰۰۰ در روز): ' + fetchCountToday_() + '\n' +
     '• آخرین بکاپ: ' + (getSetting_('last_backup_at') || '— هنوز گرفته نشده (در ویرایشگر یک بار installPhase3 را Run کنید)') + '\n' +
     '• بکاپ شبانه و کارهای روزانه: ' + (triggerStatus_().backup && triggerStatus_().daily ? 'فعال ✅' : 'کامل نصب نشده ⚠️ (installPhase3)') + '\n' +
+    '• 🔒 ارسال گزارش: ' + lockStatusLine_() + '\n' +
     liveVersionText_() + '\n' +
     'برای سلامت وبهوک در ویرایشگر Apps Script تابع checkWebhook را Run کنید.');
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۵ — تجدید نظر، ویرایش/حذف گزارش در انتظار';
+var CODE_VERSION = 'نسخه ۶ — دسترسی نقش‌ها و بستن ارسال گزارش';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -251,15 +252,15 @@ function liveVersionText_() {
 // ---------- بررسی نصب: کدام فایل جا افتاده، ناقص چسبانده شده یا هنوز نسخه قدیمی است ----------
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
-  ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU']],
+  ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS']],
   ['Caption', ['buildCaption_', 'buildCaptionV1_', 'typeFlow_', 'CLASS_SUBS', 'audienceFor_', 'targetOf_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
-  ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
+  ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_']],
   ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
-  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_']],
+  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
   ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_']],
   ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
@@ -274,8 +275,10 @@ var INSTALL_CONTENT = [
   ['Telegram', 'routeCallback_', '|rv|ry|rn'], ['Admin', 'reportCardKb_', 'A:rz:'], ['Admin', 'deletePublishedReport_', 'deleteChannelPosts_'], ['Config', 'CFG', 'اسکای روم قابل قبول'],
   ['Admin', 'reportSummaryLines_', 'audienceFor_'],
   ['Automation', 'cardActuals_', 'cardKey_('],
-  ['ReportForm', 'submitReport_', 'pendingKb_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
-  ['Tests', 'runTests', '۳۸)']
+  ['ReportForm', 'submitReport_', 'pendingKb_'], ['ReportForm', 'startReport_', 'submitLockedFor_'], ['ReportForm', 'handleFormCb_', 'submitLockedFor_'],
+  ['Telegram', 'mainMenuKb_', 'featureAllowed_'], ['Telegram', 'routeCallback_', 'CB_FEATURE'], ['Admin', 'adminPanelKb_', 'A:q'], ['Admin', 'handleAdminText_', 'adm:lockMsg'],
+  ['Registration', 'sendNoReportRole_', 'noReportRoleText_'], ['Automation', 'reminderTargets_', 'submitLockedFor_'], ['Setup', 'handleStatus_', 'lockStatusLine_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
+  ['Tests', 'runTests', '۳۹)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

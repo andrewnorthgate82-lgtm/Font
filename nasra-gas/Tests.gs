@@ -14,6 +14,7 @@ function runTests() {
   }
   function eq(a, b, what) { if (a !== b) throw new Error(what + ' — got: ' + a + ' want: ' + b); }
   function ok(v, what) { if (!v) throw new Error(what); }
+  ROLE_PERMS_OVERRIDE = PERM_DEFAULT_DENY; // تنظیم «🔐 دسترسی نقش‌ها» ادمین روی تست‌ها اثر نگذارد
 
   check('۱) قالب دقیق کپشن قدیمی (گزارش‌های پیش از کپشن‌های جداگانه)', function () {
     var got = buildCaptionV1_({
@@ -889,6 +890,30 @@ function runTests() {
     ok(!p.length, 'checkInstall: ' + p.join(' | '));
   });
 
+  check('۳۹) 🔐 دسترسی نقش‌ها + 🔒 بستن موقت ارسال گزارش', function () {
+    function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    var v = { position: 'مسئول فضای مجازی' }, bb = { position: 'مسئول نسرا برادر' }, ss = { position: 'مسئول نسرا خواهر' }, none = { position: '' };
+    eq(PERM_KEYS.length + '|' + PERM_LABELS.length, '6|6', 'شش امکان منو');
+    ok(!featureAllowed_(v, 'report') && featureAllowed_(v, 'myreports') && featureAllowed_(bb, 'report') && featureAllowed_(none, 'report'), 'تنظیم اولیه = قانون قبلی');
+    ROLE_PERMS_OVERRIDE = { '4': ['report', 'sky'], '0': [] };
+    var menu = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
+    ok(menu.length === 6, 'منوی بدون کاربر کامل است');
+    ok(!canSubmitReports_(bb) && !featureAllowed_(bb, 'sky') && canSubmitReports_(v), 'تغییر دسترسی نقش‌ها اعمال می‌شود');
+    ok(noReportRoleText_(bb).indexOf('مسئول نسرا برادر') !== -1, 'پیام نبودِ ارسال برای هر نقش');
+    eq(reportRoles_().join(','), '0,1,2,3', 'نقش‌های دارای ارسال');
+    ROLE_PERMS_OVERRIDE = PERM_DEFAULT_DENY;
+    var L = { roles: [4], until: 0, msg: 'جمع‌بندی' };
+    ok(submitLockedFor_(bb, L) && !submitLockedFor_(ss, L) && !submitLockedFor_(none, L), 'قفل فقط برای نقش‌های انتخاب‌شده');
+    var all = { roles: [1, 2, 3, 4], until: 14050925, msg: '' };
+    ok(lockCoversAll_(all) && submitLockedFor_(none, all) && submitLockedFor_(ss, all), 'بستن برای همه ← همکار بدون نقش هم');
+    ok(submitLockText_(all).indexOf('۱۴۰۵/۰۹/۲۵') !== -1 && submitLockText_(L).indexOf('جمع‌بندی') !== -1 && submitLockText_(L).indexOf('بعداً اعلام') !== -1, 'متن پیام قفل');
+    ok(lockStatusLine_(null).indexOf('باز') !== -1 && lockStatusLine_(all).indexOf('همه نقش‌ها') !== -1 && lockStatusLine_(L).indexOf('مسئول نسرا برادر') !== -1, 'سطر وضعیت');
+    ['A:qt:4', 'A:qf:4:5', 'A:qz:4', 'A:qd:14051230', 'A:qc:1405:12', 'A:qS:a', 'A:qU:t'].forEach(function (d) { ok(bytes(d) <= 64, 'طول ' + d); });
+    ok(String(adminPanelKb_).indexOf("'A:q'") !== -1, 'دکمه پنل');
+    ok(String(handleFormCb_).indexOf('submitLockedFor_') !== -1 && String(startReport_).indexOf('submitLockedFor_') !== -1, 'قفل در شروع و ارسال فرم');
+  });
+
+  ROLE_PERMS_OVERRIDE = null;
   if (failed.length) {
     Logger.log('نتیجه: ' + passed + '/' + total + ' passed — شکست‌ها:\n' + failed.join('\n'));
   } else Logger.log(passed + ' passed');

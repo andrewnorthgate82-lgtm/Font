@@ -6,7 +6,9 @@ var FORM_SUBSTEPS = { year: 1, month: 1, day: 1, minute: 1, teacherNew: 1 };
 
 function startReport_(chatId, tg, user) {
   if (!positionOf_(user && user.position)) { askRole_(chatId, tg, 'report'); return; } // همکار قدیمیِ بدون نقش: یک بار
-  if (!canSubmitReports_(user)) { sendNoReportRole_(chatId, tg); return; } // مسئول فضای مجازی گزارش نمی‌فرستد
+  if (!canSubmitReports_(user)) { sendNoReportRole_(chatId, tg); return; } // نقشی که ارسال گزارش ندارد (🔐 دسترسی نقش‌ها)
+  var lock = submitLockedFor_(user);
+  if (lock) { tgSend_(chatId, submitLockText_(lock), mainMenuKb_(tg)); return; } // 🔒 ارسال گزارش موقتاً بسته است
   var s = getSession_(chatId, tg);
   s.state = 'form:photos';
   s.data = { photos: [], replacePhotos: false, editing: false, rid: 0, tp: 0 };
@@ -432,7 +434,13 @@ function handleFormCb_(cb, s, data) {
   }
   if (data === 'ps') {
     if (step !== 'preview') { stale(); return; }
-    if (!canSubmitReports_(u)) { clearSession_(chatId, tg); tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; } // نقش در این فاصله عوض شده
+    if (!canSubmitReports_(u)) { clearSession_(chatId, tg); tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; } // نقش یا دسترسی در این فاصله عوض شده
+    var lock = !num_(s.data.rid) && submitLockedFor_(u); // فقط گزارش تازه؛ اصلاح ردشده و ویرایش در انتظار آزاد است
+    if (lock) { // فرم پاک نمی‌شود؛ بعد از باز شدن، همین «✅ ارسال برای بررسی» دوباره زده شود
+      tgAnswerCb_(cb.id, 'ارسال گزارش فعلاً بسته است؛ فرم شما ذخیره ماند.', true);
+      tgSend_(chatId, submitLockText_(lock) + '\n\n📝 فرم شما پاک نشد؛ بعد از باز شدن، روی همان پیش‌نمایش «✅ ارسال برای بررسی» را بزنید.');
+      return;
+    }
     submitReport_(cb, s, u); return;
   }
   tgAnswerCb_(cb.id);

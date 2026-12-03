@@ -139,13 +139,25 @@ function citiesKb_(prefix, page) {
 function contactKb_() {
   return { keyboard: [[{ text: '📱 ارسال شماره من', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
 }
-// منوی پایین — برای «مسئول فضای مجازی» دکمه «ارسال گزارش» نیست (این نقش فقط عملکرد ناحیه را می‌بیند)
+// منوی پایین طبق «🔐 دسترسی نقش‌ها»: امکانِ بسته‌شده برای نقش همکار، در منویش نمی‌آید
+// (تنظیم اولیه: «مسئول فضای مجازی» دکمه «ارسال گزارش» ندارد و همان چیدمان قبلی را می‌بیند)
+var MENU_FEATURE = { NEW_REPORT: 'report', SAMPLES: 'samples', MY_REPORTS: 'myreports', MY_TEACHERS: 'teachers', MY_TARGET: 'target', SKYROOM: 'sky' };
 function mainMenuKb_(tg) {
   var u = tg ? getUserByTg_(tg) : null;
-  var rows = (u && !canSubmitReports_(u))
-    ? [[{ text: MENU.MY_REPORTS }, { text: MENU.MY_TARGET }], [{ text: MENU.MY_TEACHERS }, { text: MENU.SAMPLES }], [{ text: MENU.SKYROOM }]]
-    : [[{ text: MENU.NEW_REPORT }, { text: MENU.SAMPLES }], [{ text: MENU.MY_REPORTS }, { text: MENU.MY_TEACHERS }], [{ text: MENU.MY_TARGET }, { text: MENU.SKYROOM }]];
+  var order = (u && !canSubmitReports_(u))
+    ? ['MY_REPORTS', 'MY_TARGET', 'MY_TEACHERS', 'SAMPLES', 'SKYROOM']
+    : ['NEW_REPORT', 'SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM'];
+  var keys = order.filter(function (k) { return !u || featureAllowed_(u, MENU_FEATURE[k]); }), rows = [];
+  for (var i = 0; i < keys.length; i += 2) rows.push(keys.slice(i, i + 2).map(function (k) { return { text: MENU[k] }; }));
+  if (!rows.length) return removeKb_(); // همه امکانات این نقش بسته است
   return { keyboard: rows, resize_keyboard: true };
+}
+// دکمه منوی پایین (یا دکمه پیام قدیمی) برای امکانی که نقش همکار ندارد ← پیام + منوی به‌روز
+function featureBlocked_(chatId, tg, key) {
+  var u = getUserByTg_(tg);
+  if (!u || !isActiveEmployee_(u) || featureAllowed_(u, key)) return false;
+  tgSend_(chatId, noFeatureText_(key), mainMenuKb_(tg));
+  return true;
 }
 function removeKb_() { return { remove_keyboard: true }; }
 function backCancelRows_() { return [[btn_('↩️ بازگشت', 'bk'), btn_('❌ انصراف', 'cx')]]; }
@@ -266,6 +278,8 @@ function routePrivateMessage_(msg) {
     clearSession_(chatId, tg); session = getSession_(chatId, tg);
   }
   if (text === MENU.NEW_REPORT || text === MENU.NEW_REPORT_OLD) { menuNewReport_(msg); return; }
+  var mk = ['SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM'].filter(function (k) { return MENU[k] === text; })[0];
+  if (mk && featureBlocked_(chatId, tg, MENU_FEATURE[mk])) return; // 🔐 این بخش برای نقش همکار بسته است
   if (text === MENU.SAMPLES) { menuSamples_(msg); return; }
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
@@ -290,6 +304,7 @@ function routeGroupMessage_(msg) {
   if (session.state === 'review:manual') handleReviewManualText_(msg, session);
 }
 
+var CB_FEATURE = { 'sm:': 'samples', 'mr:': 'myreports', 'mt:': 'target', 'sk:': 'sky' };
 function routeCallback_(cb) {
   var data = String(cb.data || '');
   var chatId = cb.message && cb.message.chat && cb.message.chat.id;
@@ -302,6 +317,8 @@ function routeCallback_(cb) {
   if (data.indexOf('rc:') === 0 || data.indexOf('pg:rc:') === 0) return handleRegCityCb_(cb, session, data);
   if (data.indexOf('ga:') === 0 || data.indexOf('gd:') === 0) return handleRegDecisionCb_(cb, data);
   if (data.indexOf('re:') === 0) return handleResubmitCb_(cb, session, data);
+  var fk = cb.message.chat.type === 'private' && data !== 'sk:n' ? CB_FEATURE[data.slice(0, 3)] : '';
+  if (fk && featureBlocked_(chatId, tg, fk)) { tgAnswerCb_(cb.id); return; } // 🔐 دکمه پیام قدیمیِ بخشی که برای نقش همکار بسته شده
   if (data.indexOf('sm:') === 0) return handleSampleCb_(cb, data); // نمونه گزارش‌ها
   if (data.indexOf('po:') === 0) return handleRoleCb_(cb, session, data); // نقش همکار (ثبت‌نام یا یک‌باره)
   if (data.indexOf('mr:') === 0) return handleMyReportsCb_(cb, session, data); // 📋 گزارش‌های من

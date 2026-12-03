@@ -41,7 +41,7 @@ function reminderTargets_(reports, users, cities, jy, jm) {
   cities.forEach(function (c) {
     var cid = num_(c.city_id);
     if (has[cid]) return;
-    var rec = users.filter(function (u) { return isActiveEmployee_(u) && canSubmitReports_(u) && num_(u.city_id) === cid; })
+    var rec = users.filter(function (u) { return isActiveEmployee_(u) && canSubmitReports_(u) && !submitLockedFor_(u) && num_(u.city_id) === cid; })
       .map(function (u) { return num_(u.telegram_id); });
     total += rec.length;
     out.push({ city_id: cid, name: c.name, recipients: rec });
