@@ -577,15 +577,20 @@ async function callAI(env, agent, messages, maxTokens, testProvider = null) {
   const provider = String(agent.provider && agent.provider !== 'default' ? agent.provider : settingsProvider || 'workers_ai').toLowerCase();
   /* The fallback name is only a last resort when the provider's list cannot be
      read; it is never trusted blindly for Gemini (see the retry below). */
+  /* Precedence: the agent's own choice, then .env AI_MODEL, then the provider's
+     list (Gemini) or a documented default. A gateway lives on its own catalogue,
+     so a made-up fallback name would 404 on every request. */
+  const configuredModel = String(env.AI_MODEL || '').trim();
   const model = agent.model && agent.model !== 'default'
     ? agent.model
-    : (provider === 'gemini' ? (await resolveGeminiModel(env, agent)) || 'gemini-flash-latest'
-      : provider === 'workers_ai' ? '@cf/meta/llama-3.1-8b-instruct' : 'gpt-4o-mini');
+    : (provider === 'gemini' ? (configuredModel || (await resolveGeminiModel(env, agent)) || 'gemini-flash-latest')
+      : provider === 'workers_ai' ? (configuredModel || '@cf/meta/llama-3.1-8b-instruct')
+        : (configuredModel || 'gpt-4o-mini'));
   if (provider === 'workers_ai') {
     if (!env.AI?.run) throw new AgentError('NOT_CONFIGURED', 'Workers AI binding با نام AI تنظیم نشده است');
     const result = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.2 });
     const text = typeof result === 'string' ? result : result?.response || result?.result?.response || result?.output_text || '';
-    return { text: String(text), usage: { prompt_tokens: asInt(result?.usage?.prompt_tokens, estimateTokens(messages.map(m => m.content).join('\n'))), completion_tokens: asInt(result?.usage?.completion_tokens, estimateTokens(text)) } };
+    return { model, text: String(text), usage: { prompt_tokens: asInt(result?.usage?.prompt_tokens, estimateTokens(messages.map(m => m.content).join('\n'))), completion_tokens: asInt(result?.usage?.completion_tokens, estimateTokens(text)) } };
   }
   if (!env.AI_API_KEY) throw new AgentError('NOT_CONFIGURED', `AI_API_KEY برای ارائه‌دهنده ${provider} تنظیم نشده است`);
   if (provider === 'gemini') {
@@ -620,7 +625,7 @@ async function callAI(env, agent, messages, maxTokens, testProvider = null) {
           data = await response.json().catch(() => ({}));
           if (response.ok) {
             const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-            return { text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
+            return { model: usedModel, text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
           }
         }
         if (response.status >= 500) throw new AgentError('AI_OVERLOADED', `سرور Gemini الان شلوغ است (HTTP ${response.status}). این موقتی است؛ کار خودش چند دقیقه بعد دوباره تلاش می‌شود.`, 120);
@@ -630,7 +635,7 @@ async function callAI(env, agent, messages, maxTokens, testProvider = null) {
       throw new AgentError('AI_HTTP_ERROR', `Gemini HTTP ${response.status}: ${detail}`);
     }
     const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-    return { text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
+    return { model: usedModel, text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
   }
   if (provider === 'openai_compatible' || provider === 'openai') {
     const base = String(agent.base_url || env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
@@ -642,7 +647,7 @@ async function callAI(env, agent, messages, maxTokens, testProvider = null) {
       throw new AgentError('AI_HTTP_ERROR', `AI HTTP ${response.status}: ${str(data?.error?.message, 500)}`);
     }
     const text = data.choices?.[0]?.message?.content || '';
-    return { text, usage: { prompt_tokens: asInt(data.usage?.prompt_tokens, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usage?.completion_tokens, estimateTokens(text)) } };
+    return { model, text, usage: { prompt_tokens: asInt(data.usage?.prompt_tokens, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usage?.completion_tokens, estimateTokens(text)) } };
   }
   throw new AgentError('NOT_CONFIGURED', `ارائه‌دهنده AI ناشناخته است: ${provider}`);
 }
@@ -2191,12 +2196,16 @@ async function runCron(env, db) {
   const summary = { jobs: 0, publish: 0, at: isoNow() };
   const p = tehranParts();
   const day = dateKeyTehran();
-  // Time-slot maintenance is isolated from queue work. This keeps a nightly
-  // export, RSS batch or Insights pull below D1/subrequest budgets; the next
-  // five-minute tick resumes ordinary jobs.
-  let specialSlot = false;
+  /*
+   * Maintenance (RSS, digest, backup, insights) used to SUSPEND the queue for the
+   * whole tick. On a self-hosted laptop the queue is the product: a job enqueued
+   * by the owner at 06:00 sat until 07:05 because an insights pull happened to be
+   * due at that hour, and nothing in the panel said so. Maintenance now runs
+   * alongside; its subrequest cost is paid by a shorter job budget below.
+   */
+  const maintenance = [];
+  const later = (promise) => maintenance.push(Promise.resolve(promise).catch(() => {}));
   if (p.hour === 7 && await cronOnce(db, 'daily_trend', day)) {
-    specialSlot = true;
     try { await fetchRssSources(env, db); } catch (error) { await audit(db, 'system', 'daily_rss_partial_failure', 'source', null, { message: str(error.message, 400) }); }
     await enqueueJob(db, 'agent', { agentId: 'trend_scout', contentId: null, mode: 'daily' }, { idempotencyKey: `daily-trend:${day}`, priority: 4 });
     /* Trend ideas only make sense while they are still fresh, so they ride the
@@ -2209,31 +2218,27 @@ async function runCron(env, db) {
     }
   }
   if (p.hour === 8 && await cronOnce(db, 'daily_digest', day)) {
-    specialSlot = true;
     const pending = await dbFirst(db, "SELECT COUNT(*) AS n FROM gate_decisions WHERE status='PENDING'");
     const today = await dbAll(db, 'SELECT platform,scheduled_jalali,status FROM publish_jobs WHERE scheduled_jalali LIKE ? ORDER BY scheduled_at_utc LIMIT 20', [`${utcToJalali().date}%`]);
     await sendTelegramNotice(env, db, `خلاصه امروز نسرا اصفهان\nگیت‌های در انتظار: ${pending?.n || 0}\nانتشارهای امروز: ${today.length}\n${today.map(t => `${t.platform}: ${t.scheduled_jalali} (${t.status})`).join('\n')}`);
   }
   if (p.hour === 3 && await cronOnce(db, 'nightly_backup', day)) {
-    specialSlot = true;
     try { await sendSheetsBackup(env, db); } catch (error) { await audit(db, 'system', 'nightly_backup_failed', 'backup', null, { message: str(error.message, 700) }); }
   }
   if (p.hour % 6 === 0 && await cronOnce(db, 'insights_pull', `${day}-${p.hour}`)) {
-    specialSlot = true;
     try { await pullInstagramInsights(env, db); } catch (error) { if (error.code !== 'NOT_CONFIGURED') await audit(db, 'system', 'insights_pull_failed', 'integration', 'instagram', { message: str(error.message, 700) }); }
   }
   if (p.weekday === 1 && p.hour === 9 && await cronOnce(db, 'weekly_digest', day)) {
-    specialSlot = true;
     await weeklyDigest(env, db);
   }
-  if (!specialSlot) {
-    // The owner's /pause in Telegram stops publications, not content creation.
-    // Checked here — the single place every runtime path reaches — so neither
-    // the self-hosted scheduler nor a Cloudflare cron can bypass it.
-    if (await readPaused(db)) {
-      summary.paused = true;
-      return summary;
-    }
+  // The owner's /pause in Telegram stops publications, not content creation.
+  // Checked here — the single place every runtime path reaches — so neither
+  // the self-hosted scheduler nor a Cloudflare cron can bypass it.
+  if (await readPaused(db)) {
+    summary.paused = true;
+    return summary;
+  }
+  {
     // One generic job OR one publish job per tick keeps D1 queries and external
     // subrequests comfortably inside the free Worker invocation budget.
     const jobs = await dbAll(db, "SELECT id FROM jobs WHERE status IN ('QUEUED','RETRY') AND run_after<=? ORDER BY priority ASC,run_after ASC LIMIT 1", [isoNow()]);
@@ -2252,6 +2257,12 @@ async function runCron(env, db) {
       }
       try { await refreshIgTokenIfNeeded(env, db, false); } catch (error) { if (error.code !== 'NOT_CONFIGURED') await audit(db, 'system', 'token_refresh_cron_failed', 'integration', 'instagram', { message: str(error.message, 500) }); }
     }
+  }
+  /* Wait for maintenance so its errors are audited before the tick ends, but the
+     queue above has already run: a slow Instagram pull can no longer starve it. */
+  if (maintenance.length) {
+    summary.maintenance = maintenance.length;
+    await Promise.allSettled(maintenance);
   }
   return summary;
 }
@@ -2386,6 +2397,30 @@ async function handleApi(request, env, db, ctx, url) {
   }
 
   if (path === '/api/topics' && method === 'GET') return jsonResponse({ ok: true, data: await dbAll(db, 'SELECT * FROM topic_candidates ORDER BY created_at DESC LIMIT 100') });
+  /*
+   * "Does the key work?" answered in one click, before anything is generated.
+   * It calls the same callAI path the agents use, so a green result here means
+   * the pipeline will run; a red result carries the provider's own message.
+   */
+  if (path === '/api/ai/test' && method === 'POST') {
+    const agent = await dbFirst(db, "SELECT * FROM agents WHERE id='trend_scout'");
+    const probe = [
+      { role: 'system', content: 'You are a connectivity probe. Reply with JSON only.' },
+      { role: 'user', content: '{"ok":true}' }
+    ];
+    const started = Date.now();
+    try {
+      const result = await callAI(env, agent, probe, 64);
+      const text = String(result.text || '').trim();
+      let jsonOk = false;
+      try { JSON.parse(text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()); jsonOk = true; } catch { jsonOk = false; }
+      await audit(db, actor, 'ai_connection_tested', 'agent', agent.id, { ok: true, ms: Date.now() - started, json: jsonOk }, ip);
+      return jsonResponse({ ok: true, data: { connected: true, model: result.model || null, ms: Date.now() - started, json_ok: jsonOk, sample: str(text, 200) } });
+    } catch (error) {
+      await audit(db, actor, 'ai_connection_tested', 'agent', agent.id, { ok: false, code: error.code || 'ERROR', message: str(error.message, 300) }, ip);
+      return jsonResponse({ ok: false, error: { code: error.code || 'AI_TEST_FAILED', message: str(error.message, 600) } }, 200);
+    }
+  }
   if (path === '/api/topics/run' && method === 'POST') {
     /* Two different jobs: "what should we talk about" (trend_scout) and "what is
        already working elsewhere" (trend_hunter). Asked explicitly, never guessed. */

@@ -90,6 +90,7 @@ async function approvalsPage() {
  */
 function machineStatusCard(status) {
   if (!status) return '';
+  const testButton = '<button class="btn ghost small-btn" id="machine-ai-test">آزمودن اتصال هوش مصنوعی</button>';
   const jobs = status.jobs || [];
   const runs = status.runs || [];
   const failed = jobs.filter(j => ['FAILED', 'ERROR', 'RETRY'].includes(String(j.status)));
@@ -102,6 +103,7 @@ function machineStatusCard(status) {
   }
   if (!failed.length && queued.length) rows.push(notice(`${faDigits(queued.length)} کار در صف است و تا چند ثانیه دیگر اجرا می‌شود. اگر بیش از یک دقیقه صف ماند، یعنی کلید هوش مصنوعی یا اتصال مشکل دارد.`, 'info'));
   if (!rows.length) rows.push(notice('صف خالی و سالم است؛ هیچ کار ناموفقی نیست.', 'info'));
+  rows.push(`<div class="row" style="margin-top:8px">${testButton}<span class="small muted" id="machine-ai-result"></span></div>`);
   const lastRuns = runs.slice(0, 4);
   return card('وضعیت ماشین — چرا خالی است؟', `${rows.join('')}${lastRuns.length ? `<div class="list" style="margin-top:10px">${lastRuns.map(r => `<div class="list-item"><div class="spread"><strong class="ltr">${escapeHtml(r.agent_id)}</strong><span class="badge">${escapeHtml(r.status)}</span></div><p class="small muted">${formatJalali(r.created_at)} · ${faDigits(r.total_tokens || 0)} توکن${r.cached ? ' · از کش' : ''}${r.error_message ? ` · ${escapeHtml(String(r.error_message).slice(0, 160))}` : ''}</p></div>`).join('')}</div>` : ''}`);
 }
@@ -114,6 +116,24 @@ async function pipelinePage() {
   const html = `${intro('کانبان خط تولید', 'وضعیت‌ها توسط state machine قطعی تغییر می‌کنند، نه توسط مدل. برای دیدن نسخه‌ها و Diff روی هر کارت بزنید.', '<button class="btn primary" id="pipeline-new">＋ محتوای جدید</button><button class="btn ghost" id="pipeline-trend">سوژه‌یابی</button>')}${machineStatusCard(machine.data)}${topics.length ? card('سوژه‌های پیشنهادی (خبر و ترند)', `<div class="list">${topics.map(t => `<div class="list-item spread"><div><strong>${escapeHtml(t.title)}</strong><p class="small muted">${escapeHtml(t.why_now || '')} · ${escapeHtml(t.pillar || '')} · حساسیت: ${escapeHtml(t.sensitivity || 'کم')}</p></div><button class="btn subtle small-btn" data-topic-ideate="${escapeHtml(t.id)}">ساخت ایده و شروع گیت ۱</button></div>`).join('')}</div>`, '', '') : ''}<div class="kanban">${groups.map(([label, states]) => { const rows = items.filter(c => states.includes(c.state)); return `<div class="kanban-col"><h4>${label}<span class="badge">${faDigits(rows.length)}</span></h4>${rows.length ? rows.map(c => `<article class="kanban-card"><h5>${escapeHtml(c.title)}</h5><p>${format(c.selected_format)} · نسخه ${faDigits(c.current_version)}</p><div class="spread" style="margin-top:8px">${stateBadge(c.state)}${contentButton(c.id, 'جزئیات')}</div><p style="margin-top:7px">${relativeTime(c.updated_at)}</p></article>`).join('') : '<div class="small muted">موردی نیست</div>'}</div>`; }).join('')}</div>`;
   return page(html, () => {
     $('#pipeline-new')?.addEventListener('click', newContentModal);
+    $('#machine-ai-test')?.addEventListener('click', async event => {
+      const out = $('#machine-ai-result');
+      event.target.disabled = true;
+      if (out) out.textContent = 'در حال آزمودن…';
+      try {
+        /* Answers the one question that matters: will the agents run at all? */
+        const result = await api('/api/ai/test', { method: 'POST', body: {} });
+        if (result.data?.connected) {
+          if (out) out.innerHTML = `<span style="color:var(--ok,#2e7d32)">✓ وصل است — مدل ${escapeHtml(result.data.model || 'نامشخص')} · ${faDigits(result.data.ms || 0)}ms${result.data.json_ok ? '' : ' · ⚠️ پاسخ JSON نبود'}</span>`;
+          toast('اتصال هوش مصنوعی سالم است', 'success');
+        } else {
+          if (out) out.innerHTML = `<span style="color:var(--danger,#c62828)">✗ ${escapeHtml(result.error?.message || 'وصل نشد')}</span>`;
+        }
+      } catch (e) {
+        if (out) out.textContent = '';
+        showError(e);
+      } finally { event.target.disabled = false; }
+    });
     $$('[data-job-retry]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true;
       try {

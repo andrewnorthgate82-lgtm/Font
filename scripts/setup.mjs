@@ -222,10 +222,39 @@ if (!NON_INTERACTIVE) {
   head(4, 7, 'هوش مصنوعی متن (اختیاری)');
   dim('بدون این، ایجنت‌ها در صف دستی می‌مانند و محتوایی ساخته نمی‌شود.');
   say('');
-  const aiKey = await ask('کلید Gemini برای متن', { fallback: pick('AI_API_KEY'), secret: true });
-  if (aiKey) {
-    answers.AI_PROVIDER = 'gemini';
-    answers.AI_API_KEY = aiKey;
+  /*
+   * Two providers are supported and the choice is not cosmetic: a Gemini key is
+   * a long string with no prefix, an OpenAI-compatible gateway key looks like
+   * fm_live_.... Getting it wrong produces a 404 or a 401 that looks like a bad
+   * key, so ask which one this is rather than guessing from the shape.
+   */
+  const existingProvider = pick('AI_PROVIDER') || '';
+  const which = await ask(
+    'کدام سرویس؟ [1] Gemini گوگل  [2] سرویس سازگار با OpenAI (مثل freemodel.in)',
+    { fallback: existingProvider === 'openai_compatible' ? '2' : '1' }
+  );
+  if (String(which).trim() === '2') {
+    const baseUrl = await ask('آدرس سرویس (base URL)', { fallback: pick('AI_BASE_URL') || 'https://freemodel.in/v1' });
+    const key = await ask('کلید سرویس', { fallback: pick('AI_API_KEY'), secret: true });
+    /* The model name is a free-text answer on purpose: a gateway's catalogue
+       changes, and a wrong name here is an instant 404. Listing it is not
+       possible without the key, so the default is the one documented free model. */
+    const model = await ask('نام مدل (از صفحهٔ مدل‌های همان سرویس)', { fallback: pick('AI_MODEL') || 'gpt-6-luna' });
+    if (key) {
+      answers.AI_PROVIDER = 'openai_compatible';
+      answers.AI_API_KEY = key;
+      answers.AI_BASE_URL = String(baseUrl || '').trim().replace(/\/+$/, '');
+      answers.AI_MODEL = String(model || '').trim();
+    }
+  } else {
+    const aiKey = await ask('کلید Gemini برای متن', { fallback: pick('AI_API_KEY'), secret: true });
+    if (aiKey) {
+      answers.AI_PROVIDER = 'gemini';
+      answers.AI_API_KEY = aiKey;
+      /* Empty means "ask Google which models exist" — the only value that does
+         not rot when a model name is retired. */
+      answers.AI_MODEL = '';
+    }
   }
 
   /* 5 --------------------------------------------------------- image + URL */

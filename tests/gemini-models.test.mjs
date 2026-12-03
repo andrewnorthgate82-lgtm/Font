@@ -195,3 +195,31 @@ test('if every model is busy, the job waits instead of failing', async () => {
     db.close();
   }
 });
+
+test('an OpenAI-compatible gateway uses the model named in .env, not a made-up one', async () => {
+  const db = freshDb();
+  const env = { DB: db, AI_PROVIDER: 'openai_compatible', AI_API_KEY: 'fm_live_x', AI_BASE_URL: 'https://gateway.test/v1', AI_MODEL: 'gpt-6-luna', OWNER_PASSWORD: 'x'.repeat(12), SESSION_SECRET: 'y'.repeat(32) };
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (target, init = {}) => {
+    if (String(target).endsWith('/chat/completions')) {
+      sent.push(JSON.parse(init.body).model);
+      return new Response(JSON.stringify({ model: 'gpt-6-luna', choices: [{ message: { content: JSON.stringify({ opportunities: [], risk_flags: [], needs_info: [] }) } }], usage: { prompt_tokens: 5, completion_tokens: 5 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return realFetch(target, init);
+  };
+  try {
+    const now = new Date().toISOString();
+    await db.prepare(`INSERT INTO jobs (id,job_type,agent_id,payload_json,status,priority,attempts,max_attempts,run_after,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind('j5', 'agent', 'trend_hunter', JSON.stringify({ agentId: 'trend_hunter', contentId: null, mode: 'manual' }), 'QUEUED', 5, 0, 4, now, now, now).run();
+    const { Scheduler } = await import('../server/scheduler.mjs');
+    const scheduler = new Scheduler({ worker, env, db, config: { schedulerEnabled: false }, logger: { log() {}, error() {} } });
+    await scheduler.tick();
+    const job = await db.prepare("SELECT status,last_error FROM jobs WHERE id='j5'").first();
+    assert.equal(job.status, 'DONE', `job failed: ${job.last_error}`);
+    assert.deepEqual(sent, ['gpt-6-luna'], 'the configured model is what the gateway receives');
+  } finally {
+    globalThis.fetch = realFetch;
+    db.close();
+  }
+});

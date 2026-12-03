@@ -66,6 +66,7 @@ const FILES = [
   'scripts/setup.mjs',
   'scripts/start-nasra.mjs',
   'scripts/doctor.mjs',
+  'scripts/test-ai.mjs',
   'scripts/telegram-status.mjs',
   'scripts/wake.mjs',
   'scripts/local-https.mjs',
