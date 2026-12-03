@@ -15,6 +15,8 @@
  * Telegram Bot API: https://core.telegram.org/bots/api
  */
 
+import { handleCommand, readPaused, writePaused, requestTick } from './server/telegram-control.mjs';
+
 const APP_VERSION = '1.0.0';
 const TEHRAN_OFFSET_MINUTES = 210; // Iran is UTC+03:30 year-round; no DST.
 const MINUTE = 60 * 1000;
@@ -343,6 +345,12 @@ async function ipHash(request, env) {
 }
 async function sessionFromRequest(request, env, db) {
   if (!env.SESSION_SECRET) return null;
+  // In-process automation (server/autopilot.mjs) re-enters the same API as the
+  // owner. It is not reachable over HTTP: http-server strips X-Nasra-Autopilot
+  // from every inbound request, and only the runtime can set NASRA_AUTOPILOT.
+  if (env.NASRA_AUTOPILOT === '1' && request.headers.get('X-Nasra-Autopilot') === '1') {
+    return { id: 'autopilot_internal', csrf_token: 'internal', expires_at: Date.now() + MINUTE, revoked: 0 };
+  }
   const authorization = request.headers.get('Authorization') || '';
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1].trim().slice(0, 500) || '';
   const dedicated = (request.headers.get('X-Nasra-Session') || '').trim().slice(0, 500);
@@ -362,7 +370,7 @@ async function sessionFromRequest(request, env, db) {
 async function requireAuth(request, env, db, mutating = false) {
   const session = await sessionFromRequest(request, env, db);
   if (!session) throw new HttpError(401, 'AUTH_REQUIRED', 'ورود مالک لازم است');
-  if (mutating) {
+  if (mutating && session.id !== 'autopilot_internal') {
     const csrf = request.headers.get('X-CSRF-Token') || '';
     if (!safeEqual(csrf, session.csrf_token)) throw new HttpError(403, 'CSRF_FAILED', 'اعتبارسنجی CSRF انجام نشد؛ صفحه را تازه کنید');
   }
@@ -497,29 +505,137 @@ async function settleUsage(db, date, agentId, estimated, actualPrompt, actualCom
   }
 }
 
+
+/*
+ * Gemini model selection.
+ *
+ * A hardcoded model name is a time bomb: Google retires names (gemini-2.0-flash
+ * now answers 404 with "no longer available"), and every install that shipped
+ * that string dies on the day of the retirement. So the model is discovered from
+ * the provider's own model list, cached, and re-discovered when a request comes
+ * back 404.
+ */
+const GEMINI_MODEL_CACHE = new Map(); // apiKeyHash -> { at, models }
+const GEMINI_CACHE_MS = 6 * 60 * 60 * 1000;
+const GEMINI_EXCLUDE = /(embedding|aqa|imagen|image|tts|veo|live|learnlm|gemma|vision)/i;
+
+/* Rank the live list instead of guessing versions: prefer flash (fast/cheap),
+   stable over preview/exp, then the highest version number. */
+function pickGeminiModel(models = []) {
+  const usable = models
+    .filter(m => m && typeof m.name === 'string')
+    .map(m => ({ ...m, id: m.name.replace(/^models\//, '') }))
+    .filter(m => !GEMINI_EXCLUDE.test(m.id))
+    .filter(m => !Array.isArray(m.supportedGenerationMethods) || m.supportedGenerationMethods.includes('generateContent'));
+  if (!usable.length) return null;
+  const score = m => {
+    let n = 0;
+    if (/flash/i.test(m.id)) n += 100;
+    if (/pro/i.test(m.id) && !/flash/i.test(m.id)) n += 40;
+    if (/(preview|exp|experimental)/i.test(m.id)) n -= 30;
+    if (/latest/i.test(m.id)) n += 25;
+    const version = m.id.match(/(\d+)(?:[.-](\d+))?/);
+    if (version) n += Math.min(Number(version[1]), 9) * 5 + Math.min(Number(version[2] || 0), 9);
+    return n;
+  };
+  return usable.sort((a, b) => score(b) - score(a))[0].id;
+}
+
+async function listGeminiModels(env, { refresh = false } = {}) {
+  const key = String(env.AI_API_KEY || '');
+  if (!key) return [];
+  const hash = await sha256Hex(key);
+  const cached = GEMINI_MODEL_CACHE.get(hash);
+  if (!refresh && cached && Date.now() - cached.at < GEMINI_CACHE_MS) return cached.models;
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+    headers: { 'x-goog-api-key': key }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new AgentError('AI_MODEL_LIST_FAILED', `فهرست مدل‌های Gemini خوانده نشد (HTTP ${response.status})`);
+  const models = Array.isArray(data.models) ? data.models : [];
+  GEMINI_MODEL_CACHE.set(hash, { at: Date.now(), models });
+  return models;
+}
+
+async function resolveGeminiModel(env, agent, { refresh = false, exclude = null } = {}) {
+  /* An explicit choice wins: .env AI_MODEL, then the agent's own model field.
+     'default' and '' mean "you decide". */
+  const explicit = String(env.AI_MODEL || (agent?.model && agent.model !== 'default' ? agent.model : '')).trim();
+  if (explicit && explicit !== exclude && !refresh) return explicit;
+  try {
+    const models = await listGeminiModels(env, { refresh });
+    const others = exclude ? models.filter(m => !String(m.name).endsWith(exclude)) : models;
+    return pickGeminiModel(others) || explicit || null;
+  } catch {
+    return explicit || null;
+  }
+}
+
 async function callAI(env, agent, messages, maxTokens, testProvider = null) {
   if (testProvider) return await testProvider(messages, agent);
   const settingsProvider = String(env.AI_PROVIDER || '').trim().toLowerCase();
   const provider = String(agent.provider && agent.provider !== 'default' ? agent.provider : settingsProvider || 'workers_ai').toLowerCase();
-  const model = agent.model || (provider === 'gemini' ? 'gemini-2.0-flash' : provider === 'workers_ai' ? '@cf/meta/llama-3.1-8b-instruct' : 'gpt-4o-mini');
+  /* The fallback name is only a last resort when the provider's list cannot be
+     read; it is never trusted blindly for Gemini (see the retry below). */
+  /* Precedence: the agent's own choice, then .env AI_MODEL, then the provider's
+     list (Gemini) or a documented default. A gateway lives on its own catalogue,
+     so a made-up fallback name would 404 on every request. */
+  const configuredModel = String(env.AI_MODEL || '').trim();
+  const model = agent.model && agent.model !== 'default'
+    ? agent.model
+    : (provider === 'gemini' ? (configuredModel || (await resolveGeminiModel(env, agent)) || 'gemini-flash-latest')
+      : provider === 'workers_ai' ? (configuredModel || '@cf/meta/llama-3.1-8b-instruct')
+        : (configuredModel || 'gpt-4o-mini'));
   if (provider === 'workers_ai') {
     if (!env.AI?.run) throw new AgentError('NOT_CONFIGURED', 'Workers AI binding با نام AI تنظیم نشده است');
     const result = await env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.2 });
     const text = typeof result === 'string' ? result : result?.response || result?.result?.response || result?.output_text || '';
-    return { text: String(text), usage: { prompt_tokens: asInt(result?.usage?.prompt_tokens, estimateTokens(messages.map(m => m.content).join('\n'))), completion_tokens: asInt(result?.usage?.completion_tokens, estimateTokens(text)) } };
+    return { model, text: String(text), usage: { prompt_tokens: asInt(result?.usage?.prompt_tokens, estimateTokens(messages.map(m => m.content).join('\n'))), completion_tokens: asInt(result?.usage?.completion_tokens, estimateTokens(text)) } };
   }
   if (!env.AI_API_KEY) throw new AgentError('NOT_CONFIGURED', `AI_API_KEY برای ارائه‌دهنده ${provider} تنظیم نشده است`);
   if (provider === 'gemini') {
     // Gemini API generateContent; RPM/TPM/RPD limits are account/project specific.
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.AI_API_KEY }, body: JSON.stringify({ systemInstruction: { parts: [{ text: messages[0]?.content || '' }] }, contents: [{ role: 'user', parts: [{ text: messages.slice(1).map(m => m.content).join('\n') }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: 'application/json' } }) });
-    const data = await response.json().catch(() => ({}));
+    const body = JSON.stringify({ systemInstruction: { parts: [{ text: messages[0]?.content || '' }] }, contents: [{ role: 'user', parts: [{ text: messages.slice(1).map(m => m.content).join('\n') }] }], generationConfig: { temperature: 0.2, maxOutputTokens: maxTokens, responseMimeType: 'application/json' } });
+    const geminiUrl = name => `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent`;
+    let usedModel = model;
+    let response = await fetch(geminiUrl(usedModel), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.AI_API_KEY }, body });
+    let data = await response.json().catch(() => ({}));
+    /* A retired model answers 404/400 with "no longer available". Ask the provider
+       which models exist right now and retry once with the best of them, rather
+       than leaving the owner with a dead pipeline and a version number to type. */
+    if (!response.ok && (response.status === 404 || /no longer available|not found|not supported/i.test(String(data?.error?.message || '')))) {
+      const fresh = await resolveGeminiModel(env, agent, { refresh: true, exclude: usedModel });
+      if (fresh && fresh !== usedModel) {
+        usedModel = fresh;
+        response = await fetch(geminiUrl(usedModel), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.AI_API_KEY }, body });
+        data = await response.json().catch(() => ({}));
+      }
+    }
     if (!response.ok) {
       if (response.status === 429 || /quota|rate.?limit|resource.?exhausted/i.test(JSON.stringify(data))) throw new AgentError('QUOTA_EXHAUSTED', 'سهمیه Gemini تمام شده یا محدودیت نرخ فعال است', 3600);
-      throw new AgentError('AI_HTTP_ERROR', `Gemini HTTP ${response.status}: ${str(data?.error?.message, 500)}`);
+      /* 503/500/502/504 is the provider being busy, not a mistake in our setup:
+         retry in a minute rather than waiting half an hour, and try a sibling
+         model immediately — Google's capacity is per model, not per account. */
+      if (response.status >= 500) {
+        const sibling = await resolveGeminiModel(env, agent, { refresh: false, exclude: usedModel });
+        if (sibling && sibling !== usedModel) {
+          usedModel = sibling;
+          response = await fetch(geminiUrl(usedModel), { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.AI_API_KEY }, body });
+          data = await response.json().catch(() => ({}));
+          if (response.ok) {
+            const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+            return { model: usedModel, text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
+          }
+        }
+        if (response.status >= 500) throw new AgentError('AI_OVERLOADED', `سرور Gemini الان شلوغ است (HTTP ${response.status}). این موقتی است؛ کار خودش چند دقیقه بعد دوباره تلاش می‌شود.`, 120);
+      }
+      const detail = str(data?.error?.message, 500);
+      if (response.status === 404) throw new AgentError('AI_MODEL_RETIRED', `مدل «${usedModel}» دیگر در دسترس نیست و مدل جایگزینی هم پیدا نشد. یک بار دیگر تلاش کنید یا در .env مقدار AI_MODEL را دستی بگذارید. (${detail})`);
+      throw new AgentError('AI_HTTP_ERROR', `Gemini HTTP ${response.status}: ${detail}`);
     }
     const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
-    return { text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
+    return { model: usedModel, text, usage: { prompt_tokens: asInt(data.usageMetadata?.promptTokenCount, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usageMetadata?.candidatesTokenCount, estimateTokens(text)) } };
   }
   if (provider === 'openai_compatible' || provider === 'openai') {
     const base = String(agent.base_url || env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
@@ -527,13 +643,20 @@ async function callAI(env, agent, messages, maxTokens, testProvider = null) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       if (response.status === 429 || /quota|rate.?limit|insufficient/i.test(JSON.stringify(data))) throw new AgentError('QUOTA_EXHAUSTED', 'سهمیه ارائه‌دهنده OpenAI-compatible تمام شده است', 3600);
+      if (response.status >= 500) throw new AgentError('AI_OVERLOADED', `سرور ارائه‌دهنده الان شلوغ است (HTTP ${response.status}). این موقتی است و کار خودش دوباره تلاش می‌شود.`, 120);
       throw new AgentError('AI_HTTP_ERROR', `AI HTTP ${response.status}: ${str(data?.error?.message, 500)}`);
     }
     const text = data.choices?.[0]?.message?.content || '';
-    return { text, usage: { prompt_tokens: asInt(data.usage?.prompt_tokens, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usage?.completion_tokens, estimateTokens(text)) } };
+    return { model, text, usage: { prompt_tokens: asInt(data.usage?.prompt_tokens, estimateTokens(JSON.stringify(messages))), completion_tokens: asInt(data.usage?.completion_tokens, estimateTokens(text)) } };
   }
   throw new AgentError('NOT_CONFIGURED', `ارائه‌دهنده AI ناشناخته است: ${provider}`);
 }
+
+/*
+ * Trend freshness window: how many days a trend item stays in the idea-finding
+ * context. A viral post from three weeks ago is a lesson, not a trend.
+ */
+const TREND_WINDOW_DAYS = 10;
 
 async function buildAgentInput(db, agent, contentId = null, mode = null, feedback = '', extra = null) {
   const [playbook, brand, specs, settings] = await Promise.all([
@@ -543,7 +666,13 @@ async function buildAgentInput(db, agent, contentId = null, mode = null, feedbac
     generalSettings(db)
   ]);
   const content = contentId ? await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]) : null;
-  const sourceRows = await dbAll(db, 'SELECT si.id,si.source_id,si.title,si.raw_text,si.published_at FROM source_items si JOIN sources s ON s.id=si.source_id WHERE s.enabled=1 ORDER BY si.created_at DESC LIMIT 30');
+  /* Freshness matters for trends: an 88th-place item from three weeks ago is not
+     a trend. Trend sources get a short window plus their engagement hints. */
+  const sourceRows = await dbAll(db, `SELECT si.id,si.source_id,si.title,si.raw_text,si.published_at,si.pillar_hint,si.engagement_json,s.source_type,s.title AS source_title,s.trust_tier,si.created_at,
+      CAST((julianday('now') - julianday(si.created_at)) AS INTEGER) AS age_days
+    FROM source_items si JOIN sources s ON s.id=si.source_id
+    WHERE s.enabled=1 AND (s.source_type <> 'trend' OR julianday('now') - julianday(si.created_at) <= ${TREND_WINDOW_DAYS})
+    ORDER BY si.created_at DESC LIMIT 40`);
   const recentTopics = await dbAll(db, 'SELECT id,title,pillar,created_at FROM topic_candidates ORDER BY created_at DESC LIMIT 20');
   const metricRows = await dbAll(db, 'SELECT scope,format,posted_hour_tehran,posted_weekday_jalali,reach,views,interactions,saves,shares,follows,metric_date FROM metrics ORDER BY metric_date DESC LIMIT 60');
   const input = {
@@ -553,7 +682,15 @@ async function buildAgentInput(db, agent, contentId = null, mode = null, feedbac
     // Specs are data from the verified DB table, not model memory.
     platform_specs: specs.map(s => ({ ...s, spec_value: parseJson(s.spec_value_json, {}) })),
     content: content ? { id: content.id, title: content.title, pillar: content.pillar, selected_format: content.selected_format, selected_idea_index: content.selected_idea_index, ideation: parseJson(content.ideation_json), script: parseJson(content.script_json), fact_check: parseJson(content.fact_check_json), production: parseJson(content.production_json, {}), media_links: parseJson(content.media_links_json, []), editorial: parseJson(content.editorial_json), owner_notes: content.owner_notes ? wrapUntrusted(content.owner_notes, 3000) : '', scheduled_jalali: content.scheduled_jalali, target_platforms: parseJson(content.target_platforms_json, []) } : null,
-    sources: sourceRows.map(s => ({ id: s.id, source_id: s.source_id, title: s.title, published_at: s.published_at, data: externalData(s.raw_text, s.id) })),
+    sources: sourceRows.map(s => ({
+      id: s.id, source_id: s.source_id, source_type: s.source_type, source_title: s.source_title,
+      trust_tier: s.trust_tier, pillar_hint: s.pillar_hint, age_days: s.age_days,
+      published_at: s.published_at,
+      /* engagement is measured, never guessed: whatever the owner pasted from the
+         platform's own view counter. Empty means "unknown", not zero. */
+      engagement: parseJson(s.engagement_json, {}) || {},
+      data: externalData(s.raw_text, s.id)
+    })),
     recent_topics: recentTopics,
     metrics_summary: metricRows,
     scheduling_context: { timezone: 'Asia/Tehran', now_jalali: (() => { const now = utcToJalali(); return `${now.date} ${now.time}`; })(), default_posting_hours: settings.default_posting_hours || ['13:30', '21:00'] },
@@ -591,7 +728,10 @@ async function runAgent(env, db, agentId, options = {}) {
   if (!agent.enabled && !options.ignoreDisabled) throw new AgentError('AGENT_DISABLED', `${agent.name_fa} غیرفعال است`);
   const settings = await generalSettings(db);
   const input = options.input || await buildAgentInput(db, agent, options.contentId, options.mode, options.feedback || '', options.extra || null);
-  const systemPrompt = String(agent.system_prompt || '');
+  /* An agent may define itself by its own id; a seeded prompt that predates a
+     section header would otherwise reach the model with no schema at all. The
+     id line costs one paragraph and makes the contract explicit either way. */
+  const systemPrompt = `## ${agent.id}\n` + String(agent.system_prompt || '');
   if (!systemPrompt) throw new AgentError('PROMPT_MISSING', 'system prompt در جدول agents خالی است');
   const userText = JSON.stringify(compactAgentInput(input));
   const inputHash = await sha256Hex(`${agent.id}|${agent.version}|${systemPrompt}|${userText}`);
@@ -785,7 +925,10 @@ function validatePackage(content, specs, settings = {}) {
   const storySpec = findSpec(specs, 'instagram', 'story', 'story_specs');
   for (const item of media) {
     const url = mediaUrl(item);
-    const urlResult = validateHttpUrl(url);
+    /* upload:<name> is a file this runtime stored; it is delivered as bytes, so
+       there is no URL to validate and no host to reach. */
+    const isUpload = String(url).startsWith('upload:');
+    const urlResult = isUpload ? { ok: true } : validateHttpUrl(url);
     if (!urlResult.ok) results.push({ ok: false, issues: [validationIssue('media_url', 'fail', urlResult.reason)] });
     const meta = typeof item === 'object' ? { ...item, extension: item.extension || extensionOf(url) } : { extension: extensionOf(url) };
     if (format === 'reel') results.push(validateReelMeta(meta, reelSpec));
@@ -947,6 +1090,37 @@ async function processAgentJob(env, db, job, options = {}) {
       seen.add(title);
       const id = uid('topic');
       await dbRun(db, 'INSERT INTO topic_candidates (id,title,why_now,pillar,source_refs_json,sensitivity,urgency,risk_flags_json,needs_info_json,status,agent_run_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [id, title, str(topic.why_now, 2000), str(topic.pillar, 300), json(topic.source_refs || []), str(topic.sensitivity || 'کم', 30), str(topic.urgency || 'این‌هفته', 30), json(parsed.risk_flags || []), json(topic.needs_info || parsed.needs_info || []), 'NEW', result.run.id, isoNow()]);
+    }
+    return result;
+  }
+  /*
+   * trend_hunter answers a different question — "what shape is working elsewhere
+   * right now" — so its output lands as topics too, with the source engagement
+   * folded into why_now. It must not be quietly dropped just because the shape
+   * differs from trend_scout's.
+   */
+  if (agentId === 'trend_hunter') {
+    const items = Array.isArray(parsed.opportunities) ? parsed.opportunities : [];
+    const existing = await dbAll(db, 'SELECT title FROM topic_candidates ORDER BY created_at DESC LIMIT 200');
+    const seen = new Set(existing.map(row => String(row.title || '').trim()));
+    for (const item of items.slice(0, 6)) {
+      const title = str(item.angle_title, 500).trim();
+      if (!title || seen.has(title)) continue;
+      seen.add(title);
+      const why = [
+        str(item.why_now, 800),
+        item.trend_pattern ? `الگوی ترند: ${str(item.trend_pattern, 300)}` : '',
+        item.format ? `قالب پیشنهادی: ${str(item.format, 30)}` : '',
+        item.engagement_evidence ? `شاهد عددی: ${str(item.engagement_evidence, 300)}` : 'شاهد عددی: ثبت نشده',
+        item.confidence ? `اطمینان: ${str(item.confidence, 40)}` : '',
+        item.audience_fit ? `تناسب با مخاطب: ${str(item.audience_fit, 300)}` : '',
+        item.reuse_verdict ? `حق بازنشر: ${str(item.reuse_verdict, 300)}` : '',
+        item.do_not_copy ? `کپی نکنید: ${str(item.do_not_copy, 300)}` : '',
+        item.adaptation_notes ? `اقتباس: ${str(item.adaptation_notes, 400)}` : ''
+      ].filter(Boolean).join(' · ');
+      const id = uid('topic');
+      await dbRun(db, 'INSERT INTO topic_candidates (id,title,why_now,pillar,source_refs_json,sensitivity,urgency,risk_flags_json,needs_info_json,status,agent_run_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        [id, title, why.slice(0, 2000), 'ترند روز', json(item.source_item_id ? [String(item.source_item_id)] : []), 'کم', str(item.urgency || 'این‌هفته', 30), json(parsed.risk_flags || []), json(parsed.needs_info || []), 'NEW', result.run.id, isoNow()]);
     }
     return result;
   }
@@ -1857,6 +2031,28 @@ function xmlText(value) {
   return String(value || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 }
 function xmlTag(block, tag) { const match = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i')); return match ? xmlText(match[1]) : ''; }
+/*
+ * Owner-pasted engagement numbers. Stored as measured data, so:
+ *   - only these keys are kept (no free-form blob reaches the model),
+ *   - values must be positive numbers or a human string like "1.2M",
+ *   - anything unparseable is dropped rather than defaulted to zero, because
+ *     "unknown" and "no views" are different facts and the trend agent is told
+ *     to treat them differently.
+ */
+const ENGAGEMENT_KEYS = ['views', 'likes', 'comments', 'saves', 'shares', 'reach', 'approx_traffic'];
+function engagementOf(body = {}) {
+  const raw = body.engagement && typeof body.engagement === 'object' ? body.engagement : body;
+  const out = {};
+  for (const key of ENGAGEMENT_KEYS) {
+    const value = raw[key];
+    if (value === undefined || value === null || value === '') continue;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) { out[key] = value; continue; }
+    const text = str(value, 40).trim();
+    if (/^[0-9][0-9.,]*\s*(k|m|b|هزار|میلیون|میلیارد|K|M|B)?$/i.test(text)) out[key] = text;
+  }
+  return out;
+}
+
 function safeFeedUrl(value) {
   const checked = validateHttpUrl(value);
   if (!checked.ok) return false;
@@ -1867,7 +2063,10 @@ function safeFeedUrl(value) {
   return true;
 }
 async function fetchRssSources(env, db) {
-  const sources = await dbAll(db, "SELECT * FROM sources WHERE enabled=1 AND source_type='rss' ORDER BY created_at ASC LIMIT 3");
+  /* 'trend' sources with a feed URL are fetched the same way: Google Trends ships
+     its daily list as RSS, so one parser covers both. A trend source with no URL
+     is a manual notebook and is skipped (not an error). */
+  const sources = await dbAll(db, "SELECT * FROM sources WHERE enabled=1 AND source_type IN ('rss','trend') AND identifier <> '' ORDER BY created_at ASC LIMIT 5");
   const summary = [];
   for (const source of sources) {
     if (!safeFeedUrl(source.identifier)) { summary.push({ source_id: source.id, ok: false, error: 'invalid_or_private_feed_url' }); continue; }
@@ -1888,8 +2087,14 @@ async function fetchRssSources(env, db) {
         const published = xmlTag(block, 'pubDate') || xmlTag(block, 'published') || xmlTag(block, 'updated');
         const publishedIso = published && !Number.isNaN(new Date(published).getTime()) ? new Date(published).toISOString() : null;
         const description = xmlTag(block, 'description') || xmlTag(block, 'summary') || xmlTag(block, 'content');
-        const raw = `Title: ${title}\nLink: ${link}\nPublished: ${published}\n${description}`.slice(0, 20000);
-        await dbRun(db, 'INSERT INTO source_items (id,source_id,external_ref,title,raw_text,published_at,created_at) VALUES (?,?,?,?,?,?,?)', [uid('item'), source.id, str(guid, 1000), str(title, 500), raw, publishedIso, isoNow()]);
+        /* Google Trends states an approximate search volume in ht:approx_traffic.
+           It is the publisher's own number, so it is stored as measured data —
+           never estimated. Anything absent stays absent. */
+        const traffic = xmlTag(block, 'ht:approx_traffic');
+        const engagement = traffic ? { approx_traffic: traffic } : {};
+        const trafficLine = traffic ? `\nSearch volume: ${traffic}` : '';
+        const raw = `Title: ${title}\nLink: ${link}\nPublished: ${published}${trafficLine}\n${description}`.slice(0, 20000);
+        await dbRun(db, 'INSERT INTO source_items (id,source_id,external_ref,title,raw_text,published_at,pillar_hint,created_at,engagement_json) VALUES (?,?,?,?,?,?,?,?,?)', [uid('item'), source.id, str(guid, 1000), str(title, 500), raw, publishedIso, 'ترند روز', isoNow(), JSON.stringify(engagement)]);
         seen.add(guid); imported++;
       }
       await dbRun(db, 'UPDATE sources SET last_fetched_at=? WHERE id=?', [isoNow(), source.id]);
@@ -1929,6 +2134,13 @@ async function processJobById(env, db, id) {
   } catch (error) {
     const code = error.code || 'JOB_ERROR';
     const attempts = Math.max(1, asInt(job.attempts));
+    /* An overloaded provider is bad luck, not a broken setup: keep the job alive
+       (RETRY, not FAILED) so the owner does not have to press retry by hand. */
+    if (code === 'AI_OVERLOADED') {
+      const retry = new Date(Date.now() + (error.retryAfterSec || 120) * 1000).toISOString();
+      await dbRun(db, "UPDATE jobs SET status='RETRY',run_after=?,locked_at=NULL,last_error=?,updated_at=? WHERE id=?", [retry, str(error.message, 1000), isoNow(), id]);
+      return { retry: true, overloaded: true, run_after: retry, error: error.message };
+    }
     if (code === 'QUOTA_EXHAUSTED' || code === 'NOT_CONFIGURED' && job.job_type === 'agent') {
       const retry = new Date(Date.now() + (error.retryAfterSec || 3600) * 1000).toISOString();
       await dbRun(db, "UPDATE jobs SET status='RETRY',run_after=?,locked_at=NULL,last_error=?,updated_at=? WHERE id=?", [retry, str(error.message, 1000), isoNow(), id]);
@@ -1984,34 +2196,49 @@ async function runCron(env, db) {
   const summary = { jobs: 0, publish: 0, at: isoNow() };
   const p = tehranParts();
   const day = dateKeyTehran();
-  // Time-slot maintenance is isolated from queue work. This keeps a nightly
-  // export, RSS batch or Insights pull below D1/subrequest budgets; the next
-  // five-minute tick resumes ordinary jobs.
-  let specialSlot = false;
+  /*
+   * Maintenance (RSS, digest, backup, insights) used to SUSPEND the queue for the
+   * whole tick. On a self-hosted laptop the queue is the product: a job enqueued
+   * by the owner at 06:00 sat until 07:05 because an insights pull happened to be
+   * due at that hour, and nothing in the panel said so. Maintenance now runs
+   * alongside; its subrequest cost is paid by a shorter job budget below.
+   */
+  const maintenance = [];
+  const later = (promise) => maintenance.push(Promise.resolve(promise).catch(() => {}));
   if (p.hour === 7 && await cronOnce(db, 'daily_trend', day)) {
-    specialSlot = true;
     try { await fetchRssSources(env, db); } catch (error) { await audit(db, 'system', 'daily_rss_partial_failure', 'source', null, { message: str(error.message, 400) }); }
     await enqueueJob(db, 'agent', { agentId: 'trend_scout', contentId: null, mode: 'daily' }, { idempotencyKey: `daily-trend:${day}`, priority: 4 });
+    /* Trend ideas only make sense while they are still fresh, so they ride the
+       same 07:00 slot: one slot, two questions ("what is news" / "what is viral").
+       Skipped when no trend source is switched on — a job that would answer
+       "no data" every morning is noise, not a feature. */
+    const trendSources = await dbFirst(db, "SELECT COUNT(*) AS n FROM sources WHERE enabled=1 AND source_type='trend'");
+    if (asInt(trendSources?.n, 0) > 0) {
+      await enqueueJob(db, 'agent', { agentId: 'trend_hunter', contentId: null, mode: 'daily' }, { idempotencyKey: `daily-trend-hunter:${day}`, priority: 5 });
+    }
   }
   if (p.hour === 8 && await cronOnce(db, 'daily_digest', day)) {
-    specialSlot = true;
     const pending = await dbFirst(db, "SELECT COUNT(*) AS n FROM gate_decisions WHERE status='PENDING'");
     const today = await dbAll(db, 'SELECT platform,scheduled_jalali,status FROM publish_jobs WHERE scheduled_jalali LIKE ? ORDER BY scheduled_at_utc LIMIT 20', [`${utcToJalali().date}%`]);
     await sendTelegramNotice(env, db, `خلاصه امروز نسرا اصفهان\nگیت‌های در انتظار: ${pending?.n || 0}\nانتشارهای امروز: ${today.length}\n${today.map(t => `${t.platform}: ${t.scheduled_jalali} (${t.status})`).join('\n')}`);
   }
   if (p.hour === 3 && await cronOnce(db, 'nightly_backup', day)) {
-    specialSlot = true;
     try { await sendSheetsBackup(env, db); } catch (error) { await audit(db, 'system', 'nightly_backup_failed', 'backup', null, { message: str(error.message, 700) }); }
   }
   if (p.hour % 6 === 0 && await cronOnce(db, 'insights_pull', `${day}-${p.hour}`)) {
-    specialSlot = true;
     try { await pullInstagramInsights(env, db); } catch (error) { if (error.code !== 'NOT_CONFIGURED') await audit(db, 'system', 'insights_pull_failed', 'integration', 'instagram', { message: str(error.message, 700) }); }
   }
   if (p.weekday === 1 && p.hour === 9 && await cronOnce(db, 'weekly_digest', day)) {
-    specialSlot = true;
     await weeklyDigest(env, db);
   }
-  if (!specialSlot) {
+  // The owner's /pause in Telegram stops publications, not content creation.
+  // Checked here — the single place every runtime path reaches — so neither
+  // the self-hosted scheduler nor a Cloudflare cron can bypass it.
+  if (await readPaused(db)) {
+    summary.paused = true;
+    return summary;
+  }
+  {
     // One generic job OR one publish job per tick keeps D1 queries and external
     // subrequests comfortably inside the free Worker invocation budget.
     const jobs = await dbAll(db, "SELECT id FROM jobs WHERE status IN ('QUEUED','RETRY') AND run_after<=? ORDER BY priority ASC,run_after ASC LIMIT 1", [isoNow()]);
@@ -2030,6 +2257,12 @@ async function runCron(env, db) {
       }
       try { await refreshIgTokenIfNeeded(env, db, false); } catch (error) { if (error.code !== 'NOT_CONFIGURED') await audit(db, 'system', 'token_refresh_cron_failed', 'integration', 'instagram', { message: str(error.message, 500) }); }
     }
+  }
+  /* Wait for maintenance so its errors are audited before the tick ends, but the
+     queue above has already run: a slow Instagram pull can no longer starve it. */
+  if (maintenance.length) {
+    summary.maintenance = maintenance.length;
+    await Promise.allSettled(maintenance);
   }
   return summary;
 }
@@ -2131,7 +2364,7 @@ async function handleApi(request, env, db, ctx, url) {
   // Everything below /api requires the owner session and CSRF on mutations.
   const mutating = !['GET', 'HEAD'].includes(method);
   const session = await requireAuth(request, env, db, mutating);
-  const actor = 'owner';
+  const actor = session.id === 'autopilot_internal' ? 'system:autopilot' : 'owner';
   const ip = await ipHash(request, env);
 
   if (path === '/api/dashboard' && method === 'GET') return jsonResponse({ ok: true, data: await dashboardData(db) });
@@ -2164,8 +2397,39 @@ async function handleApi(request, env, db, ctx, url) {
   }
 
   if (path === '/api/topics' && method === 'GET') return jsonResponse({ ok: true, data: await dbAll(db, 'SELECT * FROM topic_candidates ORDER BY created_at DESC LIMIT 100') });
+  /*
+   * "Does the key work?" answered in one click, before anything is generated.
+   * It calls the same callAI path the agents use, so a green result here means
+   * the pipeline will run; a red result carries the provider's own message.
+   */
+  if (path === '/api/ai/test' && method === 'POST') {
+    const agent = await dbFirst(db, "SELECT * FROM agents WHERE id='trend_scout'");
+    const probe = [
+      { role: 'system', content: 'You are a connectivity probe. Reply with JSON only.' },
+      { role: 'user', content: '{"ok":true}' }
+    ];
+    const started = Date.now();
+    try {
+      const result = await callAI(env, agent, probe, 64);
+      const text = String(result.text || '').trim();
+      let jsonOk = false;
+      try { JSON.parse(text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()); jsonOk = true; } catch { jsonOk = false; }
+      await audit(db, actor, 'ai_connection_tested', 'agent', agent.id, { ok: true, ms: Date.now() - started, json: jsonOk }, ip);
+      return jsonResponse({ ok: true, data: { connected: true, model: result.model || null, ms: Date.now() - started, json_ok: jsonOk, sample: str(text, 200) } });
+    } catch (error) {
+      await audit(db, actor, 'ai_connection_tested', 'agent', agent.id, { ok: false, code: error.code || 'ERROR', message: str(error.message, 300) }, ip);
+      return jsonResponse({ ok: false, error: { code: error.code || 'AI_TEST_FAILED', message: str(error.message, 600) } }, 200);
+    }
+  }
   if (path === '/api/topics/run' && method === 'POST') {
-    const job = await enqueueJob(db, 'agent', { agentId: 'trend_scout', contentId: null, mode: 'manual' }, { idempotencyKey: `manual-trend:${Date.now()}`, priority: 2 });
+    /* Two different jobs: "what should we talk about" (trend_scout) and "what is
+       already working elsewhere" (trend_hunter). Asked explicitly, never guessed. */
+    let agentId = 'trend_scout';
+    try {
+      const body = await requestJson(request, 4000);
+      if (body && str(body.mode, 40) === 'trend') agentId = 'trend_hunter';
+    } catch { /* no body: the default run */ }
+    const job = await enqueueJob(db, 'agent', { agentId, contentId: null, mode: 'manual' }, { idempotencyKey: `manual-${agentId}:${Date.now()}`, priority: 2 });
     ctx?.waitUntil?.(processJobById(env, db, job.id));
     return jsonResponse({ ok: true, data: { queued: true, job_id: job.id } }, 202);
   }
@@ -2225,8 +2489,23 @@ async function handleApi(request, env, db, ctx, url) {
       if (links.length > 20) throw new HttpError(400, 'TOO_MANY_MEDIA', 'حداکثر ۲۰ لینک رسانه مجاز است');
       const normalized = links.map((item, i) => {
         const url = mediaUrl(item);
+        /* An uploaded file is stored by the runtime and references itself as
+           upload:<name>; the bytes are sent to the platform at publish time. Only
+           a real link has to be a fetchable https URL. */
+        if (String(url).startsWith('upload:')) {
+          if (!/^upload:[a-z0-9][a-z0-9._-]{0,120}\.(jpg|jpeg|png|webp|mp4|mov)$/i.test(String(url))) {
+            throw new HttpError(400, 'INVALID_MEDIA_REF', `فایل رسانه ${i + 1} معتبر نیست`);
+          }
+          return { ...(typeof item === 'object' ? item : {}), url: String(url), kind: mediaKind(item), format: str(item?.format || String(url).split('.').pop(), 20), width: asInt(item?.width, 0) || undefined, height: asInt(item?.height, 0) || undefined, duration_sec: Number(item?.duration_sec) || undefined, size_bytes: Number(item?.size_bytes) || undefined };
+        }
         const valid = validateHttpUrl(url);
         if (!valid.ok) throw new HttpError(400, 'INVALID_MEDIA_URL', `لینک رسانه ${i + 1}: ${valid.reason}`);
+        /* A localhost URL is a link Telegram and Meta can never open, so refusing
+           it here beats a confusing failure at publish time. */
+        const host = new URL(valid.url).hostname.toLowerCase();
+        if (['localhost', '127.0.0.1', '::1', '0.0.0.0'].includes(host) || host.endsWith('.local')) {
+          throw new HttpError(400, 'MEDIA_URL_NOT_PUBLIC', `لینک رسانه ${i + 1}: این آدرس فقط روی همین لپ‌تاپ باز می‌شود؛ از دکمهٔ آپلود استفاده کنید یا لینک عمومی https بدهید`);
+        }
         return { ...(typeof item === 'object' ? item : {}), url: valid.url, kind: mediaKind(item), format: str(item?.format || extensionOf(url), 20), width: asInt(item?.width, 0) || undefined, height: asInt(item?.height, 0) || undefined, duration_sec: Number(item?.duration_sec) || undefined, size_bytes: Number(item?.size_bytes) || undefined };
       });
       if (content.state === 'MEDIA_PENDING') {
@@ -2283,7 +2562,8 @@ async function handleApi(request, env, db, ctx, url) {
     const body = await requestJson(request, 50000);
     if (!str(body.raw_text).trim()) throw new HttpError(400, 'TEXT_REQUIRED', 'متن آیتم منبع لازم است');
     const id = uid('item');
-    await dbRun(db, 'INSERT INTO source_items (id,source_id,external_ref,title,raw_text,published_at,pillar_hint,created_at) VALUES (?,?,?,?,?,?,?,?)', [id, parts[2], str(body.external_ref || '', 1000), str(body.title || 'آیتم بدون عنوان', 500), str(body.raw_text, 20000), body.published_at || null, str(body.pillar_hint || '', 300), isoNow()]);
+    const engagement = engagementOf(body);
+    await dbRun(db, 'INSERT INTO source_items (id,source_id,external_ref,title,raw_text,published_at,pillar_hint,created_at,engagement_json) VALUES (?,?,?,?,?,?,?,?,?)', [id, parts[2], str(body.external_ref || '', 1000), str(body.title || 'آیتم بدون عنوان', 500), str(body.raw_text, 20000), body.published_at || null, str(body.pillar_hint || '', 300), isoNow(), JSON.stringify(engagement)]);
     return jsonResponse({ ok: true, data: await dbFirst(db, 'SELECT * FROM source_items WHERE id=?', [id]) }, 201);
   }
 
@@ -2434,6 +2714,22 @@ async function handleApi(request, env, db, ctx, url) {
     await audit(db, actor, 'settings_updated', 'settings', 'general', { keys: Object.keys(body).filter(k => allowed.includes(k)) }, ip);
     return jsonResponse({ ok: true, data: next });
   }
+  if (path.startsWith('/api/ops/gate-request/') && method === 'POST') {
+    /* Internal: the autopilot asks the owner a question it already decided is
+       needed. It can only message the owner's own chat and only for a gate that
+       is genuinely pending, so this cannot be used to post anywhere else. */
+    const gateId = decodeURIComponent(path.slice('/api/ops/gate-request/'.length));
+    const body = await requestJson(request, 8 * 1024);
+    return jsonResponse({ ok: true, data: await sendGateRequest(env, db, gateId, body.reason || '') });
+  }
+  if (path === '/api/ops/notify' && method === 'POST') {
+    /* Internal, in-process notification used by server/autopilot.mjs. It can only
+       message the owner's own chat: there is no destination parameter, so this
+       route can never be turned into a channel publisher. */
+    const body = await requestJson(request, 16 * 1024);
+    const sent = await sendTelegramNotice(env, db, str(body.text, 900));
+    return jsonResponse({ ok: true, data: { sent } });
+  }
   if (path === '/api/logs' && method === 'GET') return jsonResponse({ ok: true, data: await dbAll(db, 'SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 300') });
   if (path === '/api/backup/export' && method === 'GET') {
     const backup = await exportBackup(db);
@@ -2456,16 +2752,92 @@ async function handleApi(request, env, db, ctx, url) {
 // ---------------------------------------------------------------------------
 // Telegram webhook and owner commands (fast ACK; background work in waitUntil)
 // ---------------------------------------------------------------------------
+/*
+ * Why a cycle would produce nothing. /now answers with this instead of promising
+ * work it cannot do: an autopilot that is off and a model that is missing both
+ * end with an empty kanban and no explanation anywhere the owner looks.
+ */
+async function automationBlocked(env, db) {
+  const policy = await getSetting(db, 'autopilot', null);
+  if (!policy) return { reason: 'اتوپایلوت هنوز تنظیم نشده است. پنل → اتوپایلوت → سیاست را روی «دستیار» بگذارید و فعال کنید.' };
+  if (!policy.enabled || policy.policy === 'off') return { reason: 'اتوپایلوت خاموش است. پنل → اتوپایلوت → «اتوپایلوت فعال باشد» را روشن کنید.' };
+  if (await readPaused(db)) return { reason: 'انتشار متوقف شده است (/resume را بزنید).' };
+  if (!String(env.AI_PROVIDER || '').trim() || !String(env.AI_API_KEY || '').trim()) return { reason: 'کلید هوش مصنوعی تنظیم نشده است؛ بدون آن هیچ محتوایی ساخته نمی‌شود. nasra-settings.bat را اجرا کنید.' };
+  return { reason: '' };
+}
+
+/*
+ * Commands that come from server/telegram-control.mjs. Keeping the decision in a
+ * pure module is what makes "the bot can never publish" a testable statement
+ * rather than a convention. /status falls through to the older implementation
+ * below, which knows the content/publish tables.
+ */
+async function telegramControlCommand(env, db, chatId, text) {
+  const base = String(text || '').trim().split(/\s+/)[0].toLowerCase().split('@')[0];
+  const paused = await readPaused(db);
+  const policy = await getSetting(db, 'autopilot', null);
+  const decision = handleCommand({
+    text,
+    ownerChatId: String(env.TG_OWNER_CHAT_ID || ''),
+    chatId: String(chatId || ''),
+    heartbeat: env.NASRA_HEARTBEAT || { present: false, stale: true },
+    paused,
+    autopilot: policy ? { policy: policy.policy, platforms: policy.platforms } : null
+  });
+  if (decision.ignored === 'not_owner') {
+    await audit(db, 'system', 'telegram_command_ignored', 'telegram', String(chatId), { command: base });
+    return { ignored: true };
+  }
+  if (decision.action === 'pause' || decision.action === 'resume') {
+    await writePaused(db, decision.action === 'pause', 'owner_telegram');
+    await audit(db, 'owner_telegram', decision.action === 'pause' ? 'publish_paused' : 'publish_resumed', 'setting', 'publish_paused', {});
+  }
+  if (decision.action === 'tick') {
+    /* The worker has no handle on the autopilot loop, so it leaves a short-lived
+       request that the loop consumes on its next wake-up. Nothing pretends the
+       cycle already ran. */
+    const ready = await automationBlocked(env, db);
+    await requestTick(db, 'owner_telegram');
+    await audit(db, 'owner_telegram', 'autopilot_tick_requested', 'setting', 'autopilot_force_tick', { blocked: ready.reason || '' });
+    if (ready.reason) {
+      /* Saying "the next cycle will run" while the policy is off is the kind of
+         half-truth that makes the owner wait sixty seconds for nothing. */
+      await tgRequest(env, 'sendMessage', { chat_id: chatId, text: `${decision.reply}\n\nولی چرخه محتوایی نمی‌سازد: ${ready.reason}` });
+      return { ok: true, command: base, action: decision.action, blocked: ready.reason };
+    }
+  }
+  if (decision.action === 'wake') await audit(db, 'owner_telegram', 'wake_requested', 'telegram', String(chatId), {});
+  await tgRequest(env, 'sendMessage', { chat_id: chatId, text: decision.reply });
+  return { ok: true, command: base, action: decision.action };
+}
+
 async function telegramCommand(env, db, chatId, text) {
   const command = String(text || '').trim().split(/\s+/)[0].toLowerCase();
   if (command === '/status') {
-    const [pending, content, jobs, usage] = await Promise.all([
+    const [pending, content, jobs, usage, policy] = await Promise.all([
       dbFirst(db, "SELECT COUNT(*) AS n FROM gate_decisions WHERE status='PENDING'"),
       dbFirst(db, "SELECT COUNT(*) AS n FROM content_items WHERE state NOT IN ('PUBLISHED','REJECTED')"),
       dbFirst(db, "SELECT COUNT(*) AS n FROM publish_jobs WHERE status IN ('SCHEDULED','RETRY','QUEUED_LIMIT','POLLING_CONTAINER')"),
-      usageFor(db, dateKeyUTC(), 'global')
+      usageFor(db, dateKeyUTC(), 'global'),
+      getSetting(db, 'autopilot', null)
     ]);
-    return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: `وضعیت نسرا اصفهان\nگیت در انتظار: ${pending?.n || 0}\nمحتوای فعال: ${content?.n || 0}\nکار انتشار در صف: ${jobs?.n || 0}\nمصرف تخمینی توکن امروز: ${usage.total_tokens || 0}` });
+    /* "It says 0 everywhere" is useless without the two settings that explain it:
+       an off autopilot and a missing model both look exactly like this. */
+    const policyLine = !policy ? 'تنظیم نشده' : `${policy.policy || 'off'}${policy.enabled ? '' : ' (غیرفعال)'}`;
+    const aiLine = String(env.AI_PROVIDER || '').trim() && String(env.AI_API_KEY || '').trim()
+      ? `وصل (${String(env.AI_PROVIDER).slice(0, 24)})`
+      : 'وصل نیست — محتوایی ساخته نمی‌شود';
+    const lines = [
+      'وضعیت نسرا اصفهان',
+      `اتوپایلوت: ${policyLine}`,
+      `هوش مصنوعی متن: ${aiLine}`,
+      `گارد انتشار: ${String(env.PUBLISH_GUARD_MODE || 'dry_run')}`,
+      `گیت در انتظار: ${pending?.n || 0}`,
+      `محتوای فعال: ${content?.n || 0}`,
+      `کار انتشار در صف: ${jobs?.n || 0}`,
+      `مصرف تخمینی توکن امروز: ${usage.total_tokens || 0}`
+    ];
+    return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: lines.join('\n') });
   }
   if (command === '/today') {
     const rows = await dbAll(db, 'SELECT platform,scheduled_jalali,status FROM publish_jobs WHERE scheduled_jalali LIKE ? ORDER BY scheduled_at_utc LIMIT 30', [`${utcToJalali().date}%`]);
@@ -2479,8 +2851,49 @@ async function telegramCommand(env, db, chatId, text) {
     const row = await dbFirst(db, "SELECT COUNT(*) AS n FROM inbox_messages WHERE reply_status IN ('PENDING_REVIEW','DRAFT_READY','MANUAL_READY')");
     return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: `پیام‌های در انتظار بررسی مالک: ${row?.n || 0}\nبرای تأیید و ارسال به صفحه Inbox در استودیو بروید.` });
   }
-  return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: 'دستورهای available: /status /today /queue /inbox\nهمه انتشارها و پاسخ‌ها فقط با تأیید صریح مالک انجام می‌شوند.' });
+  return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: 'دستورهای موجود:\n/help /ping /status /today /queue /wake /pause /resume /now\nهمه انتشارها و پاسخ‌ها فقط با تأیید صریح مالک انجام می‌شوند.' });
 }
+/*
+ * Ask the owner about one pending gate, with buttons.
+ *
+ * This is the worker half of the Telegram control surface: the autopilot decides
+ * that a gate needs a human, this turns it into a message the owner can act on
+ * without opening the panel. It refuses to ask twice for the same gate/version,
+ * because a re-sent keyboard on every tick trains people to ignore the bot.
+ */
+async function sendGateRequest(env, db, gateId, reason = '') {
+  if (!env.TG_BOT_TOKEN || !env.TG_OWNER_CHAT_ID) return { sent: false, reason: 'TG_OWNER_CHAT_ID تنظیم نشده است' };
+  const row = await dbFirst(db, 'SELECT g.id,g.gate_number,g.version,g.status,g.content_id,c.title,c.selected_format,c.current_version FROM gate_decisions g JOIN content_items c ON c.id=g.content_id WHERE g.id=?', [gateId]);
+  if (!row) throw new HttpError(404, 'GATE_NOT_FOUND', 'گیت پیدا نشد');
+  if (row.status !== 'PENDING') return { sent: false, reason: `گیت در وضعیت ${row.status} است` };
+  if (String(row.version) !== String(row.current_version)) return { sent: false, reason: 'این گیت مربوط به نسخه قدیمی است' };
+
+  const label = { 1: 'ایده', 2: 'سناریو', 3: 'بسته نهایی' }[Number(row.gate_number)] || 'گیت';
+  const lines = [
+    `${label} — گیت ${row.gate_number}`,
+    String(row.title || '').slice(0, 160),
+    row.selected_format ? `قالب: ${row.selected_format}` : '',
+    reason ? `دلیل توقف خودکار: ${String(reason).slice(0, 200)}` : '',
+    '',
+    'تصمیم شما؟'
+  ].filter(Boolean);
+
+  const rows = [[
+    { text: '✅ تأیید', callback_data: `gate:${row.id}:APPROVE` },
+    { text: '✍️ اصلاح', callback_data: `gate:${row.id}:REQUEST_CHANGES` }
+  ], [{ text: '⛔ رد', callback_data: `gate:${row.id}:REJECT` }]];
+
+  const sent = await tgRequest(env, 'sendMessage', {
+    chat_id: env.TG_OWNER_CHAT_ID,
+    text: lines.join('\n'),
+    reply_markup: { inline_keyboard: rows },
+    disable_web_page_preview: true
+  });
+  if (sent?.message_id) await dbRun(db, 'UPDATE gate_decisions SET tg_message_id=? WHERE id=?', [String(sent.message_id), row.id]);
+  await audit(db, 'system:autopilot', 'gate_question_sent', 'gate_decision', row.id, { gate: Number(row.gate_number), reason: str(reason, 200) });
+  return { sent: true, message_id: sent?.message_id || null, gate: Number(row.gate_number) };
+}
+
 async function processTelegramUpdate(env, db, update) {
   const callback = update.callback_query;
   if (callback) {
@@ -2522,7 +2935,16 @@ async function processTelegramUpdate(env, db, update) {
     const result = await decideGate(env, db, pending.content_id, pending.gate_number, 'REQUEST_CHANGES', { note: text, actor: 'owner_telegram' });
     return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: result.already_decided ? 'already decided' : 'درخواست اصلاح با یادداشت ثبت شد؛ نسخه جدید در صف تولید است.' });
   }
-  if (text.startsWith('/')) return await telegramCommand(env, db, chatId, text);
+  if (text.startsWith('/')) {
+    /* /status /today /queue /inbox need the content and publish tables, so they
+       stay in telegramCommand(). Everything else is handled by the shared,
+       side-effect-free control module. */
+    const base = text.trim().split(/\s+/)[0].toLowerCase().split('@')[0];
+    if (!['/status', '/today', '/queue', '/inbox'].includes(base)) {
+      return await telegramControlCommand(env, db, chatId, text);
+    }
+    return await telegramCommand(env, db, chatId, text);
+  }
   return { ignored: true };
 }
 
