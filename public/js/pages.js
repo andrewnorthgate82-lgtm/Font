@@ -568,7 +568,7 @@ async function autopilotPage() {
       <button class="btn primary" id="ap-arm" ${guard.mode === 'live' ? '' : 'disabled'}>${guard.armed ? 'تمدید ۱۵ دقیقه' : '🔓 باز کردن انتشار برای ۱۵ دقیقه'}</button>
       <button class="btn ghost" id="ap-disarm" ${guard.armed ? '' : 'disabled'}>🔒 قفل کردن</button>
     </div>
-    ${guard.mode === 'live' ? '' : notice('برای ارسال واقعی، در فایل .env مقدار PUBLISH_GUARD_MODE=live و PUBLISH_ALLOWLIST=شناسهٔ کانال تست را بگذارید، بعد برنامه را دوباره اجرا کنید.', 'info')}`)}
+    ${guard.mode === 'live' ? '' : notice('برای ارسال واقعی: روی nasra-settings.bat دوبار کلیک کنید، به سؤال «انتشار واقعی فعال شود؟» y بزنید، بعد سرور را دوباره اجرا کنید. توضیح کامل: فایل PUBLISH-FIRST.fa.md', 'info')}`)}
     ${card('تولید رسانه', `<div class="status-grid">
       <div class="status-row"><span>مدل تصویر</span>${image.configured ? badge('آماده', 'ok') : badge('تنظیم نشده', 'warn')}</div>
       <div class="status-row"><span>مدل فعال</span><code>${escapeHtml(image.working_model || '—')}</code></div>
