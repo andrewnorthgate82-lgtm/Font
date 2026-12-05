@@ -95,7 +95,10 @@ const env = {
   DB: db,
   NASRA_RUNTIME: 'sillydev',
   APP_VERSION,
-  PREVIEW_MODE: '0'
+  PREVIEW_MODE: '0',
+  /* The media library, injected. worker.js runs on Cloudflare too, where there is
+     no filesystem, so it may only ever see a list() interface. */
+  get MEDIA_STORE() { return typeof mediaStore === 'undefined' ? null : mediaStore; }
 };
 /*
  * A getter, not a snapshot: "/ping" must report the age of the heartbeat at the
@@ -350,6 +353,62 @@ async function handleOps(req, res, url) {
    * key that was never set all looked identical — an empty card. These two routes
    * make the machine's own record visible, read-only.
    */
+  /*
+   * One list: everything that is waiting for a human, across the whole product,
+   * with the one action that finishes it. The owner kept having to visit four
+   * pages to discover they were blocked in three places.
+   */
+  if (url.pathname === '/api/ops/needs-me' && req.method === 'GET') {
+    const gates = await db.prepare(
+      `SELECT g.id AS gate_id, g.gate_number, g.version, c.id AS content_id, c.title, c.state
+       FROM gate_decisions g JOIN content_items c ON c.id=g.content_id
+       WHERE g.status='PENDING' ORDER BY g.created_at ASC LIMIT 20`
+    ).all();
+    const media = await db.prepare(
+      "SELECT id,title,selected_format FROM content_items WHERE state='MEDIA_PENDING' ORDER BY updated_at ASC LIMIT 20"
+    ).all();
+    const failedJobs = await db.prepare(
+      "SELECT id,agent_id,last_error FROM jobs WHERE status='FAILED' ORDER BY updated_at DESC LIMIT 10"
+    ).all();
+    const draft = await db.prepare("SELECT COUNT(*) AS n FROM inbox_messages WHERE reply_status='PENDING_REVIEW'").first();
+    const scheduled = await db.prepare("SELECT COUNT(*) AS n FROM publish_jobs WHERE status='SCHEDULED'").first();
+    const items = [];
+    for (const g of gates.results || gates) {
+      items.push({
+        kind: 'gate', id: g.gate_id, content_id: g.content_id, title: g.title,
+        label: `گیت ${g.gate_number} در انتظار تصمیم`,
+        href: `/content/${g.content_id}`, action: 'بررسی و تصمیم'
+      });
+    }
+    for (const m of media.results || media) {
+      items.push({
+        kind: 'media', id: m.id, content_id: m.id, title: m.title,
+        label: 'رسانه لازم است (عکس یا ویدیو)',
+        href: `/content/${m.id}`, action: 'آپلود رسانه'
+      });
+    }
+    for (const j of failedJobs.results || failedJobs) {
+      items.push({
+        kind: 'job', id: j.id, title: j.agent_id || 'کار',
+        label: `کار ناموفق: ${String(j.last_error || '').slice(0, 120)}`,
+        href: '/pipeline', action: 'تلاش دوباره', retry_id: j.id
+      });
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      data: {
+        items,
+        counts: {
+          gates: (gates.results || gates).length,
+          media: (media.results || media).length,
+          failed: (failedJobs.results || failedJobs).length,
+          inbox: Number(draft?.n || 0),
+          scheduled: Number(scheduled?.n || 0)
+        },
+        total: items.length
+      }
+    });
+  }
   if (url.pathname === '/api/ops/jobs' && req.method === 'GET') {
     const jobs = await db.prepare(
       `SELECT id,job_type,agent_id,status,attempts,max_attempts,last_error,run_after,created_at,updated_at

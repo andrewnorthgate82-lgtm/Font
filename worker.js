@@ -1002,6 +1002,121 @@ async function notifyGateIfPossible(env, db, content, gate) {
   try { await sendTelegramGate(env, db, content, gate); } catch (error) { await audit(db, 'system', 'telegram_gate_notification_failed', 'content', content.id, { message: str(error.message, 500) }); }
 }
 
+/*
+ * "Take it from here."
+ *
+ * The owner's job is judgement, not clicking. This walks one package forward
+ * through the gates it can defend on its own, and stops the moment anything is
+ * not clean — with a reason in Persian, never silently.
+ *
+ * It is not a bypass: it calls decideGate, so every gate still validates
+ * formats, media, the fact pass and the Persian gate policy. Speed comes from
+ * not asking the owner about work that has already passed every check.
+ */
+/*
+ * The first publish should not require a photoshoot.
+ *
+ * A brand poster already sits in the media library; if the package has no media
+ * and one exists, it is attached automatically. If nothing exists, nothing is
+ * attached — an invented image is worse than an honest "please upload".
+ */
+async function attachFallbackMedia(env, db, contentId) {
+  const content = await dbFirst(db, 'SELECT state,media_links_json FROM content_items WHERE id=?', [contentId]);
+  if (!content) return { attached: false, reason: 'CONTENT_NOT_FOUND' };
+  const existing = parseJson(content.media_links_json, []) || [];
+  if (existing.length) return { attached: false, reason: 'ALREADY_HAS_MEDIA' };
+  const candidates = ['MEDIA_PENDING', 'PRODUCTION'];
+  if (!candidates.includes(content.state)) return { attached: false, reason: 'NOT_AT_MEDIA_STEP' };
+  /* The media library is a directory, not a table: the runtime passes it in as
+     env.MEDIA_STORE so the worker never touches the filesystem itself. */
+  const store = env.MEDIA_STORE;
+  const files = typeof store?.list === 'function' ? store.list(20) : [];
+  const image = files.find(f => /\.(jpg|jpeg|png|webp)$/i.test(String(f.name || f)));
+  if (!image) return { attached: false, reason: 'NO_BRAND_MEDIA' };
+  const name = String(image.name || image);
+  const ref = `upload:${name}`;
+  const existingState = content.state;
+  await dbRun(db, 'UPDATE content_items SET media_links_json=?,updated_at=? WHERE id=?',
+    [json([{ url: ref, kind: 'image', format: String(name).split('.').pop(), source: 'brand_library' }]), isoNow(), contentId]);
+  await audit(db, 'system', 'media_auto_attached', 'content', contentId, { url: ref, from_state: existingState });
+  return { attached: true, url: ref };
+}
+
+async function autopilotContent(env, db, contentId, options = {}) {
+  const { gatePolicy } = await import('./server/autopilot.mjs');
+  const actor = options.actor || 'owner_autopilot';
+  const maxSteps = clamp(asInt(options.maxSteps, 12), 1, 30);
+  /* require_source follows the owner's saved autopilot policy: a first publish
+     should not be blocked on "you have no sources yet" when they have explicitly
+     turned that requirement off. Everything else (fact pass, media, validator)
+     always applies. */
+  let requireSource = options.requireSource;
+  if (requireSource === undefined) {
+    try {
+      const { normalizePolicy } = await import('./server/autopilot.mjs');
+      /* The same row the autopilot page writes: key = 'autopilot'. */
+      const saved = await dbFirst(db, "SELECT value_json FROM studio_settings WHERE key='autopilot'");
+      requireSource = normalizePolicy(parseJson(saved?.value_json, {})).require_source !== false;
+    } catch { requireSource = true; }
+  }
+  const policy = { enabled: true, policy: 'auto_gates', require_source: requireSource };
+  const steps = [];
+  const stoppedReasons = {
+    NO_IDEA: 'هیچ ایده‌ای ساخته نشده است؛ سناریو را دستی بررسی کنید.',
+    UNSUPPORTED_FORMAT: 'قالب ایده یکی از post/carousel/reel/story نیست.',
+    IDEA_NEEDS_INFO: 'ایده اطلاعات ناقص دارد.',
+    FACT_CHECK_MISSING: 'راستی‌آزمایی اجرا نشده است.',
+    CLAIMS_UNSUPPORTED: 'یک ادعا «نیازمند منبع»، «نادرست» یا «گمراه‌کننده» است.',
+    FACT_FLAGS_PRESENT: 'راستی‌آزما هشدار داده است.',
+    VALIDATOR_REPORT_MISSING: 'بررسی فنی اجرا نشده است.',
+    VALIDATOR_FAILED: 'بررسی فنی رد شده است.',
+    VALIDATOR_ISSUES: 'بررسی فنی ایراد دارد.',
+    NO_MEDIA_ATTACHED: 'هنوز رسانه‌ای آپلود نشده است؛ از دکمهٔ آپلود استفاده کنید.',
+    NO_SOURCED_CLAIMS: 'هیچ ادعای منبع‌داری وجود ندارد؛ یک منبع اضافه کنید.',
+    NO_PRODUCTION_OUTPUT: 'تولید محتوا خروجی نداده است.',
+    RISK_FLAGS_PRESENT: 'پرچم ریسک روی این محتوا هست.',
+    IDEATION_UNREADABLE: 'خروجی ایده‌پرداز خوانا نیست.'
+  };
+  for (let i = 0; i < maxSteps; i++) {
+    const content = await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]);
+    if (!content) throw new HttpError(404, 'CONTENT_NOT_FOUND', 'محتوا یافت نشد');
+    const gate = await dbFirst(db, "SELECT * FROM gate_decisions WHERE content_id=? AND version=? AND status='PENDING' ORDER BY gate_number ASC LIMIT 1", [contentId, content.current_version]);
+    const pendingJob = await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND status IN ('QUEUED','RETRY','RUNNING') ORDER BY created_at ASC LIMIT 1", [contentId]);
+    if (pendingJob) {
+      /* Something is still being written. Let the scheduler finish it and come
+         back: the owner pressed one button, they should not watch a spinner. */
+      const progressed = await processJobById(env, db, pendingJob.id).catch(error => ({ error: error.message }));
+      steps.push({ step: 'agent', state: content.state, job: pendingJob.id, ok: !progressed?.error, error: progressed?.error || null });
+      continue;
+    }
+    if (!gate) {
+      return { ok: true, done: true, state: content.state, steps, stopped: content.state === 'MEDIA_PENDING' ? 'NEEDS_MEDIA' : null, message: content.state === 'MEDIA_PENDING' ? (stoppedReasons.NO_MEDIA_ATTACHED) : 'مسیری برای ادامه نبود' };
+    }
+    const verdict = gatePolicy({
+      gateNumber: Number(gate.gate_number),
+      content,
+      policy,
+      production: parseJson(content.production_json, {}) || {}
+    });
+    if (!verdict.allow) {
+      steps.push({ step: 'gate', gate: Number(gate.gate_number), allowed: false, reason: verdict.reason });
+      return {
+        ok: true, done: false, state: content.state, gate: Number(gate.gate_number), reason: verdict.reason,
+        message: stoppedReasons[String(verdict.reason)] || `توقف در گیت ${gate.gate_number}`,
+        steps
+      };
+    }
+    const decided = await decideGate(env, db, contentId, Number(gate.gate_number), 'APPROVE', {
+      selected_idea_index: verdict.selected_idea_index,
+      note: 'تأیید خودکار: همهٔ بررسی‌ها تمیز بود',
+      actor
+    });
+    steps.push({ step: 'gate', gate: Number(gate.gate_number), allowed: true, reason: verdict.reason, state: decided.state });
+  }
+  const final = await dbFirst(db, 'SELECT state FROM content_items WHERE id=?', [contentId]);
+  return { ok: true, done: false, state: final?.state, message: 'به سقف گام‌ها رسید؛ یک بار دیگر امتحان کنید', steps };
+}
+
 async function decideGate(env, db, contentId, gateNumber, decision, options = {}) {
   decision = String(decision || '').toUpperCase();
   if (!['APPROVE', 'REQUEST_CHANGES', 'REJECT'].includes(decision)) throw new HttpError(400, 'INVALID_DECISION', 'تصمیم گیت معتبر نیست');
@@ -2441,6 +2556,54 @@ async function handleApi(request, env, db, ctx, url) {
     await audit(db, actor, 'manual_topic_created', 'topic', id, null, ip);
     return jsonResponse({ ok: true, data: await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [id]) }, 201);
   }
+  /*
+   * One button: produce and publish. Creates content from a topic (or a typed
+   * idea), then carries it through every gate it can defend, and reports exactly
+   * where it stopped if it cannot.
+   */
+  if (path === '/api/flow/start' && method === 'POST') {
+    const body = await requestJson(request, 30000);
+    /* Hands-off media: the owner's poster is offered as the first choice so a
+       fresh license-free image is not needed before the first publish. Only a
+       real upload or a real https link is used — nothing is invented. */
+    const autoMedia = body.auto_media !== false;
+    const topicId = str(body.topic_id || '', 200).trim();
+    const ideaText = str(body.idea || '', 500).trim();
+    let contentId = '';
+    if (topicId) {
+      const topic = await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [topicId]);
+      if (!topic) throw new HttpError(404, 'TOPIC_NOT_FOUND', 'سوژه یافت نشد');
+      if (topic.content_id) contentId = topic.content_id;
+      else {
+        const content = await createContent(db, { title: topic.title, pillar: topic.pillar, topic_id: topic.id, source_refs: parseJson(topic.source_refs_json, []) });
+        await dbRun(db, "UPDATE topic_candidates SET status='IN_PIPELINE',content_id=? WHERE id=?", [content.id, topic.id]);
+        contentId = content.id;
+      }
+    } else if (ideaText) {
+      const content = await createContent(db, { title: ideaText, pillar: str(body.pillar || '', 400) || undefined, target_platforms: Array.isArray(body.platforms) ? body.platforms : undefined });
+      contentId = content.id;
+    } else {
+      /* No topic and no idea: pick the newest unused one, so the button always
+         has something to work on instead of asking the owner to go find a page. */
+      const topic = await dbFirst(db, "SELECT * FROM topic_candidates WHERE content_id IS NULL AND status='NEW' ORDER BY created_at DESC LIMIT 1");
+      if (!topic) throw new HttpError(409, 'NO_TOPIC', 'سوژه‌ای در صف نیست. اول «شکار ترند» یا «سوژه‌یابی» را بزنید.');
+      const content = await createContent(db, { title: topic.title, pillar: topic.pillar, topic_id: topic.id, source_refs: parseJson(topic.source_refs_json, []) });
+      await dbRun(db, "UPDATE topic_candidates SET status='IN_PIPELINE',content_id=? WHERE id=?", [content.id, topic.id]);
+      contentId = content.id;
+    }
+    let mediaAttached = null;
+    if (autoMedia) {
+      mediaAttached = await attachFallbackMedia(env, db, contentId);
+    }
+    const result = await autopilotContent(env, db, contentId, { actor, requireSource: body.require_source !== false });
+    void mediaAttached;
+    await audit(db, actor, 'flow_started', 'content', contentId, { topic_id: topicId || null, state: result.state, gate: result.gate || null }, ip);
+    return jsonResponse({ ok: true, data: { content_id: contentId, ...result } });
+  }
+  if (parts[0] === 'api' && parts[1] === 'content' && parts[2] && parts[3] === 'autopilot' && method === 'POST') {
+    const result = await autopilotContent(env, db, parts[2], { actor });
+    return jsonResponse({ ok: true, data: result });
+  }
   if (parts[0] === 'api' && parts[1] === 'topics' && parts[2] && parts[3] === 'ideate' && method === 'POST') {
     const topic = await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [parts[2]]);
     if (!topic) throw new HttpError(404, 'TOPIC_NOT_FOUND', 'سوژه یافت نشد');
@@ -2533,6 +2696,24 @@ async function handleApi(request, env, db, ctx, url) {
   if (path === '/api/calendar' && method === 'GET') {
     const rows = await dbAll(db, 'SELECT p.*,c.title,c.selected_format,c.pillar FROM publish_jobs p JOIN content_items c ON c.id=p.content_id ORDER BY p.scheduled_at_utc ASC LIMIT 500');
     return jsonResponse({ ok: true, data: rows });
+  }
+  /*
+   * Publish now. The owner already approved the package at gate 3; waiting until
+   * 21:00 to see whether it worked is not a feature. This only pulls an approved
+   * SCHEDULED/MANUAL_READY job forward — it cannot publish anything that gate 3
+   * refused, and the publish guard still applies at the transport layer.
+   */
+  if (parts[0] === 'api' && parts[1] === 'publish-jobs' && parts[2] && parts[3] === 'publish-now' && method === 'POST') {
+    const job = await dbFirst(db, 'SELECT * FROM publish_jobs WHERE id=?', [parts[2]]);
+    if (!job) throw new HttpError(404, 'PUBLISH_JOB_NOT_FOUND', 'کار انتشار یافت نشد');
+    if (['PUBLISHED', 'CANCELLED'].includes(job.status)) throw new HttpError(409, 'ALREADY_FINAL', 'این کار قبلاً بسته شده است');
+    const gate = await dbFirst(db, "SELECT status FROM gate_decisions WHERE content_id=? AND gate_number=3 AND version=? ORDER BY created_at DESC LIMIT 1", [job.content_id, job.gate3_version]);
+    if (!gate || gate.status !== 'APPROVED') throw new HttpError(409, 'GATE3_NOT_APPROVED', 'گیت ۳ این بسته تأیید نشده است؛ اول تأییدش کنید');
+    await dbRun(db, "UPDATE publish_jobs SET status='SCHEDULED',manual_mode=0,run_after=?,locked_at=NULL,updated_at=? WHERE id=?", [new Date(Date.now() - 1000).toISOString(), isoNow(), job.id]);
+    const result = await processPublishJob(env, db, job.id).catch(error => ({ error: error.message }));
+    const fresh = await dbFirst(db, 'SELECT status,last_error,published_url FROM publish_jobs WHERE id=?', [job.id]);
+    await audit(db, actor, 'publish_now', 'publish_job', job.id, { status: fresh?.status || null }, ip);
+    return jsonResponse({ ok: true, data: { job: fresh, result } });
   }
   if (path === '/api/sources/fetch' && method === 'POST') {
     const result = await fetchRssSources(env, db);

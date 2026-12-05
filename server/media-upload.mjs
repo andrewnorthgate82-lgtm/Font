@@ -21,6 +21,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { pngToJpeg } from './png-to-jpeg.mjs';
+
 export const UPLOAD_PREFIX = 'upload:';
 
 /* Accepted by the panel and the API. Kept deliberately narrow: these are the
@@ -107,20 +109,39 @@ export function slugFrom(title = '') {
  * Store one uploaded file and return the media-link object the worker expects.
  * `mediaStore.save` already validates the extension and writes atomically.
  */
-export function storeUpload(mediaStore, { buffer, filename = '', mime = '', slug = 'media' }) {
+export function storeUpload(mediaStore, { buffer, filename = '', mime = '', slug = 'media', keepPng = false }) {
   if (!buffer || !buffer.length) throw Object.assign(new Error('فایل خالی است'), { statusCode: 400 });
-  const ext = extensionOf(filename, mime);
+  let ext = extensionOf(filename, mime);
   if (!ext) {
     throw Object.assign(new Error('فقط jpg، png، webp، mp4 و mov پذیرفته می‌شود'), { statusCode: 415 });
   }
-  const saved = mediaStore.save(buffer, { ext, slug });
+  let bytes = buffer;
+  let converted = false;
+  /*
+   * Instagram's API refuses PNG outright, and the package validator enforces that
+   * before gate 3. Rejecting the owner's file there would be absurd: they picked a
+   * picture, the product asked for a format. PNG is converted on arrival so the
+   * poster they upload is already publishable.
+   */
+  if (ext === 'png' && !keepPng) {
+    try {
+      bytes = pngToJpeg(buffer, { quality: 92 });
+      ext = 'jpg';
+      converted = true;
+    } catch {
+      /* An interlaced or exotic PNG stays as it is; the reason is reported by the
+         validator, not hidden here. */
+    }
+  }
+  const saved = mediaStore.save(bytes, { ext, slug });
   return {
     url: `${UPLOAD_PREFIX}${saved.name}`,
     kind: saved.kind,
     format: saved.format,
     size_bytes: saved.bytes,
     mime: saved.mime,
-    name: saved.name
+    name: saved.name,
+    converted_from_png: converted
   };
 }
 

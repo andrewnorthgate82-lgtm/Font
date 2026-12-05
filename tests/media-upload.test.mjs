@@ -11,6 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import zlibMod from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -170,4 +171,60 @@ test('the guard sends an uploaded photo as multipart, and only when approved', a
   assert.equal(sent.length, 1);
   assert.ok(sent[0].options.body instanceof FormData);
   assert.deepEqual(Buffer.from(await sent[0].options.body.get('photo').arrayBuffer()), PNG);
+});
+
+test('an uploaded PNG is converted to JPEG so Instagram will accept it', () => {
+  /* Build a real 32x32 RGB PNG: the converter refuses tiny or interlaced images,
+     and a failed conversion must leave the file alone rather than corrupt it. */
+  const zlib = zlibMod;
+  const width = 32, height = 32;
+  const rows = [];
+  for (let y = 0; y < height; y += 1) {
+    const row = [0];
+    for (let x = 0; x < width; x += 1) row.push(...(x > 8 && x < 24 && y > 8 && y < 24 ? [210, 30, 40] : [255, 255, 255]));
+    rows.push(Buffer.from(row));
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = buf => {
+    let c = 0xffffffff;
+    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; ihdr[9] = 2; // 8-bit RGB
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))),
+    chunk('IEND', Buffer.alloc(0))
+  ]);
+
+  const store = new MediaStore({ dir: tempDir(), publicBaseUrl: '', logger: { warn() {} } });
+  const link = storeUpload(store, { buffer: png, filename: 'poster.png', mime: 'image/png' });
+  assert.equal(link.format, 'jpg', 'a PNG upload is already publishable');
+  assert.equal(link.converted_from_png, true);
+  const saved = bytesFor(store, link.url);
+  assert.equal(saved.mime, 'image/jpeg');
+  assert.deepEqual([...saved.buffer.subarray(0, 2)], [0xff, 0xd8], 'a real JPEG header');
+  assert.deepEqual([...saved.buffer.subarray(-2)], [0xff, 0xd9], 'and a real JPEG end');
+});
+
+test('an unreadable PNG is kept as PNG rather than corrupted', () => {
+  const store = new MediaStore({ dir: tempDir(), publicBaseUrl: '', logger: { warn() {} } });
+  const broken = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('not really a png')]);
+  const link = storeUpload(store, { buffer: broken, filename: 'x.png', mime: 'image/png' });
+  assert.equal(link.format, 'png');
+  assert.equal(link.converted_from_png, false);
+  assert.deepEqual(bytesFor(store, link.url).buffer, broken, 'the original bytes are untouched');
 });

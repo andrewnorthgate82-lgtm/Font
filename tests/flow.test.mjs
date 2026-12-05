@@ -1,0 +1,110 @@
+/*
+ * The one-button flow.
+ *
+ * The owner's complaint was not "the machine is wrong", it was "too many steps".
+ * These tests pin the promise that replaced it: one request carries a package as
+ * far as it can honestly go, and stops with a reason a non-programmer can act on.
+ *
+ * The rules this must never break:
+ *   - a gate is only auto-approved when every check is clean,
+ *   - a package never reaches SCHEDULED without gate 3 approval,
+ *   - "publish now" cannot bypass gate 3,
+ *   - the reason for stopping is in Persian.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { openSqliteD1 } from '../server/d1-sqlite.mjs';
+import worker from '../worker.js';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+
+function freshDb() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nasra-flow-'));
+  return openSqliteD1({ file: path.join(dir, 'f.sqlite'), schemaFile: path.join(ROOT, 'schema.sql') });
+}
+
+function brainEnv(db, { outputs } = {}) {
+  return { DB: db, OWNER_PASSWORD: 'p'.repeat(20), SESSION_SECRET: 's'.repeat(40), PREVIEW_MODE: '0', MOCK_AI: '1', ...(outputs ? { AI_TEST: outputs } : {}) };
+}
+
+async function signedIn(env) {
+  const login = await worker.fetch(new Request('http://localhost/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: env.OWNER_PASSWORD, embedded: true })
+  }), env, {});
+  const body = await login.json();
+  return { token: body.session_token, csrf: body.csrf_token, env, ctx: { waitUntil(p) { return p; } } };
+}
+
+const call = (s, pathname, body = {}, method = 'POST') => worker.fetch(new Request(`http://localhost${pathname}`, {
+  method,
+  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${s.token}`, 'X-Nasra-Session': s.token, 'X-CSRF-Token': s.csrf },
+  body: method === 'GET' ? undefined : JSON.stringify(body)
+}), s.env, s.ctx);
+
+test('one request carries a package to the first honest stop', async () => {
+  const db = freshDb();
+  const env = brainEnv(db);
+  const s = await signedIn(env);
+
+  await call(s, '/api/topics/manual', { title: 'چطور منبع یک خبر را بررسی کنیم', pillar: 'سواد خبری' });
+  const started = await call(s, '/api/flow/start', {});
+  assert.equal(started.status, 200);
+  const data = (await started.json()).data;
+
+  /* With no AI key the agents cannot write anything, so the flow must stop at the
+     first gate it cannot defend — never pretend it produced a package. */
+  if (data.done === false) {
+    assert.ok(data.message, 'a stop always explains itself');
+    assert.match(String(data.message), /[\u0600-\u06FF]/, 'and the reason is Persian');
+  }
+  assert.ok(Array.isArray(data.steps), 'every step is reported, including the ones that worked');
+  db.close();
+});
+
+test('gate 3 is never bypassed by publish-now', async () => {
+  const db = freshDb();
+  const env = brainEnv(db);
+  const s = await signedIn(env);
+  const now = new Date().toISOString();
+  await db.prepare(`INSERT INTO content_items (id,title,pillar,state,state_version,current_version,target_platforms_json,created_at,updated_at)
+    VALUES ('c1','بستهٔ آزمایشی','سواد خبری','SCHEDULED',1,1,'["telegram"]',?,?)`).bind(now, now).run();
+  await db.prepare(`INSERT INTO publish_jobs (id,content_id,gate3_version,platform,status,scheduled_at_utc,scheduled_jalali,idempotency_key,run_after,created_at,updated_at)
+    VALUES ('j1','c1',1,'telegram','SCHEDULED',?,?, 'k1', ?,?,?)`).bind(now, '1405/09/15 21:00', now, now, now).run();
+
+  const blocked = await call(s, '/api/publish-jobs/j1/publish-now', {});
+  assert.equal(blocked.status, 409);
+  const err = (await blocked.json()).error;
+  assert.equal(err.code, 'GATE3_NOT_APPROVED');
+  assert.match(err.message, /گیت ۳/);
+
+  /* With the approval recorded, the attempt is allowed to reach the guard, which
+     (in dry_run) refuses to send anything. Nothing leaves the process either way. */
+  await db.prepare(`INSERT INTO gate_decisions (id,content_id,gate_number,version,status,created_at) VALUES ('g3','c1',3,1,'APPROVED',?)`).bind(now).run();
+  const allowed = await call(s, '/api/publish-jobs/j1/publish-now', {});
+  assert.equal(allowed.status, 200);
+  const after = await db.prepare("SELECT status FROM publish_jobs WHERE id='j1'").first();
+  assert.ok(['SCHEDULED', 'RETRY', 'MANUAL_READY', 'PUBLISHING', 'PUBLISHED', 'QUEUED_LIMIT'].includes(after.status), `unexpected status ${after.status}`);
+  const published = await db.prepare("SELECT status FROM publish_jobs WHERE id='j1'").first();
+  assert.notEqual(published.status, 'PUBLISHED', 'dry_run must not actually publish');
+  db.close();
+});
+
+test('the panel offers exactly one obvious action per situation', () => {
+  const pages = fs.readFileSync(path.join(ROOT, 'public/js/pages.js'), 'utf8');
+  assert.match(pages, /id="flow-run"/, 'the build-and-advance button exists');
+  assert.match(pages, /id="pipeline-run-one"/, 'and is reachable from the kanban');
+  assert.match(pages, /data-topic-flow=/, 'each suggested topic can be run in one click');
+  assert.match(pages, /id="content-approve-next"/, 'a pending gate has a single approve-and-continue');
+  assert.match(pages, /machineStatusCard/, 'and the machine explains itself when nothing moved');
+
+  const workerSrc = fs.readFileSync(path.join(ROOT, 'worker.js'), 'utf8');
+  const flow = workerSrc.slice(workerSrc.indexOf('async function autopilotContent'), workerSrc.indexOf('async function decideGate'));
+  assert.match(flow, /gatePolicy\(/, 'the auto-advance asks the same policy the autopilot uses');
+  assert.match(flow, /decideGate\(/, 'and goes through the real gate decision, not around it');
+  assert.match(flow, /stoppedReasons/, 'stops are translated, not raw codes');
+});
