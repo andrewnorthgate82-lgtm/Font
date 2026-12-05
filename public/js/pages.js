@@ -565,10 +565,12 @@ async function autopilotPage() {
     </div>
     <p class="help" style="margin:10px 0 0">قفلِ باز یعنی «پست‌هایی که تأیید کرده‌ام، همین حالا بروند». گیت ۳ و فهرست مقصدهای مجاز برای هر پست مثل قبل بررسی می‌شوند؛ فقط سؤال «الان برود؟» یک‌بار به‌جای هر پست پرسیده می‌شود.</p>
     <div class="form-actions">
-      <button class="btn primary" id="ap-arm" ${guard.mode === 'live' ? '' : 'disabled'}>${guard.armed ? 'تمدید ۱۵ دقیقه' : '🔓 باز کردن انتشار برای ۱۵ دقیقه'}</button>
+      ${guard.mode === 'live'
+        ? `<button class="btn primary" id="ap-arm">${guard.armed ? 'تمدید ۱۵ دقیقه' : '🔓 باز کردن انتشار برای ۱۵ دقیقه'}</button>`
+        : `<button class="btn primary" id="ap-enable-live">✅ فعال کردن انتشار واقعی</button>`}
       <button class="btn ghost" id="ap-disarm" ${guard.armed ? '' : 'disabled'}>🔒 قفل کردن</button>
     </div>
-    ${guard.mode === 'live' ? '' : notice('برای ارسال واقعی: روی nasra-settings.bat دوبار کلیک کنید، به سؤال «انتشار واقعی فعال شود؟» y بزنید، بعد سرور را دوباره اجرا کنید. توضیح کامل: فایل PUBLISH-FIRST.fa.md', 'info')}`)}
+    ${guard.mode === 'live' ? '' : notice('الان در حالت تمرینی هستید: هیچ پستی بیرون نمی‌رود. با دکمهٔ «فعال کردن انتشار واقعی» این حالت عوض می‌شود و در فایل .env هم ذخیره می‌ماند — بدون نیاز به راه‌اندازی دوباره. بعد از آن هم تا دکمهٔ «باز کردن انتشار» را نزنید، پستی نمی‌رود.', 'info')}`)}
     ${card('تولید رسانه', `<div class="status-grid">
       <div class="status-row"><span>مدل تصویر</span>${image.configured ? badge('آماده', 'ok') : badge('تنظیم نشده', 'warn')}</div>
       <div class="status-row"><span>مدل فعال</span><code>${escapeHtml(image.working_model || '—')}</code></div>
@@ -603,6 +605,15 @@ async function autopilotPage() {
       if (payload.policy !== 'off' && !window.confirm(`سیاست «${policyLabels[payload.policy]}» ذخیره شود؟ ${payload.policy === 'off' ? '' : 'از این پس ماشین طبق همین قاعده تصمیم می‌گیرد.'}`)) return;
       try { await api('/api/ops/autopilot', { method: 'PUT', body: payload }); toast('سیاست ذخیره شد', 'success'); await renderRoute(); }
       catch (e) { showError(e); }
+    });
+    $('#ap-enable-live')?.addEventListener('click', async event => {
+      if (!window.confirm('انتشار واقعی فعال شود؟\n\nیعنی پست‌هایی که تأیید کرده‌اید بتوانند در کانال تلگرام منتشر شوند. تا دکمهٔ «باز کردن انتشار» را نزنید، هنوز هیچ پستی نمی‌رود.')) return;
+      event.target.disabled = true;
+      try {
+        const r = await api('/api/ops/guard/enable-live', { method: 'POST', body: { note: 'panel' } });
+        toast(`انتشار واقعی فعال شد — مقصد: ${(r.data?.destinations || []).join(' , ') || '—'}`, 'success');
+        await renderRoute();
+      } catch (e) { showError(e); event.target.disabled = false; }
     });
     $('#ap-arm')?.addEventListener('click', async event => {
       event.target.disabled = true;

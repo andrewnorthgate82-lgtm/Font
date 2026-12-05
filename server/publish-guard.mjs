@@ -125,12 +125,16 @@ export class PublishGuard {
    * that token for every single post, which is the step that kept the first real
    * publish from happening. It is time-boxed on purpose: an armed guard expires.
    */
-  constructor({ mode = 'dry_run', allowlist = [], ownerChatIds = [], approvalTtlMs = 10 * 60 * 1000, armTtlMs = 15 * 60 * 1000, clock = Date.now, extraDestinations = null } = {}) {
+  constructor({ mode = 'dry_run', allowlist = [], ownerChatIds = [], approvalTtlMs = 10 * 60 * 1000, armTtlMs = 15 * 60 * 1000, clock = Date.now, extraDestinations = null, modeSwitchable = null } = {}) {
     this.mode = mode === 'live' ? 'live' : 'dry_run';
     this.armTtlMs = Math.max(60 * 1000, Number(armTtlMs) || 15 * 60 * 1000);
     /* A callback, not a snapshot: the destination the owner saves in the panel
        is the destination they publish to, and it must count without a restart. */
     this.extraDestinations = typeof extraDestinations === 'function' ? extraDestinations : null;
+    /* Switching dry_run -> live at runtime is allowed only when the process was
+       not started with a *contradicting* environment. A .env that says dry_run is
+       just the default; a shell that forces dry_run wins. */
+    this.modeSwitchable = typeof modeSwitchable === 'function' ? modeSwitchable : () => true;
     this.armedUntil = 0;
     this.allowlist = allowlist.map(String).map(v => v.trim()).filter(Boolean);
     // Owner DMs are notifications, not publications: a sendMessage to the
@@ -158,6 +162,33 @@ export class PublishGuard {
       added.push(value);
     }
     return added;
+  }
+
+  /*
+   * Dry run is the default, and the only reason the owner is stuck on it is a
+   * single line in a file they were told not to edit. Letting them flip it from
+   * the panel is the difference between "one click" and "download a zip, replace
+   * two files, restart". It still cannot publish anything on its own: the
+   * destination allowlist and the arm switch both apply afterwards.
+   */
+  canEnableLive() {
+    if (this.mode === 'live') return { ok: true, already: true };
+    if (!this.modeSwitchable()) {
+      return { ok: false, reason: 'MODE_FORCED_BY_ENV', message: 'این پروسه با PUBLISH_GUARD_MODE=dry_run از محیط اجرا شده؛ باید دستی عوض شود' };
+    }
+    if (!this.hasDestinations()) {
+      return { ok: false, reason: 'ALLOWLIST_EMPTY', message: 'اول شناسهٔ کانال را در صفحهٔ تنظیمات ذخیره کنید' };
+    }
+    return { ok: true, already: false };
+  }
+
+  /* The caller persists PUBLISH_GUARD_MODE first; this only changes this process. */
+  enableLive({ note = '' } = {}) {
+    const check = this.canEnableLive();
+    if (!check.ok) return check;
+    this.mode = 'live';
+    this.record({ platform: '-', action: 'enable-live', decision: 'armed', reason: 'OWNER_ENABLED_LIVE', note: String(note || '').slice(0, 200) });
+    return { ok: true, mode: this.mode, ...this.armState() };
   }
 
   /* True when at least one destination was declared, in .env or in the panel. */

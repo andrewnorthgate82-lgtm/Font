@@ -170,6 +170,36 @@ test('a channel saved in the panel counts as an allowed destination without an .
   assert.equal(guard.decide(other).reason, 'DESTINATION_NOT_ALLOWLISTED');
 });
 
+test('dry_run can be switched to live at runtime, but never without a destination', () => {
+  /*
+   * The owner was stuck on dry_run because the only way out was a line in a file
+   * they were told not to edit. The switch is now a button -- and it still cannot
+   * produce a working publisher out of nothing.
+   */
+  const guard = new PublishGuard({ mode: 'dry_run', allowlist: [] });
+  assert.equal(guard.canEnableLive().reason, 'ALLOWLIST_EMPTY', 'no destination, no live mode');
+  assert.equal(guard.enableLive().ok, false);
+  assert.equal(guard.mode, 'dry_run');
+
+  guard.allow('@nasramarket');
+  const enabled = guard.enableLive({ note: 'panel' });
+  assert.equal(enabled.ok, true);
+  assert.equal(guard.mode, 'live');
+
+  /* Live is still not permission to publish: the arm switch is separate. */
+  const post = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: '@nasramarket' }) });
+  assert.equal(guard.decide(post).reason, 'APPROVAL_REQUIRED');
+});
+
+test('a process started with dry_run forced in the environment cannot be switched', () => {
+  const guard = new PublishGuard({ mode: 'dry_run', allowlist: ['@nasramarket'], modeSwitchable: () => false });
+  const result = guard.canEnableLive();
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'MODE_FORCED_BY_ENV');
+  assert.equal(guard.enableLive().ok, false);
+  assert.equal(guard.mode, 'dry_run', 'the environment wins');
+});
+
 /* --------------------------------------------------------------- sqlite */
 
 test('SQLite adapter survives a reopen and keeps writes', async () => {

@@ -38,7 +38,11 @@ const startedAt = new Date();
 const APP_VERSION = '1.1.0-sillydev';
 
 if (process.env.NODE_ENV === 'production' && !process.env.NODE_NO_WARNINGS) process.env.NODE_NO_WARNINGS = '1';
-if (process.env.NASRA_ENV_FILE !== '0') loadEnvFiles(ROOT, process.env.NASRA_ENV_FILE || '.env');
+/* Which values came from .env rather than the real environment: the panel is
+   allowed to rewrite the former, never the latter. */
+const envFileKeys = process.env.NASRA_ENV_FILE !== '0'
+  ? loadEnvFiles(ROOT, process.env.NASRA_ENV_FILE || '.env')
+  : [];
 
 const config = readConfig(process.env, { rootDir: ROOT });
 const validation = validateConfig(config, process.env);
@@ -102,10 +106,16 @@ async function savedChannelCandidates() {
 }
 
 const derivedFromPanel = config.guard.mode === 'live' && !config.guard.allowlist.length ? await savedChannelCandidates() : [];
+/*
+ * Which .env the panel is allowed to rewrite. Resolved once so a typo in
+ * NASRA_ENV_FILE cannot make the panel write somewhere unexpected.
+ */
+const ENV_FILE = path.resolve(ROOT, process.env.NASRA_ENV_FILE || '.env');
+
 if (config.guard.mode === 'live' && !config.guard.allowlist.length) {
   const derived = [...derivedFromPanel, ...envChannelCandidates()];
   if (derived.length) {
-    config.guard.allowlist = derived.map(String).filter(Boolean);
+    config.guard.allowlist = [...new Set(derived.map(String).filter(Boolean))];
     console.log(`[nasra] publish guard allowlist taken from the channel already configured: ${config.guard.allowlist.join(', ')}`);
     validation.problems = validation.problems.filter(p => !/PUBLISH_ALLOWLIST/.test(p));
     validation.ok = validation.problems.length === 0;
@@ -143,7 +153,15 @@ const guard = new PublishGuard({
   ownerChatIds: [process.env.TG_OWNER_CHAT_ID || ''],
   approvalTtlMs: config.guard.approvalTtlMs,
   armTtlMs: config.guard.armTtlMs,
-  extraDestinations: panelDestinations
+  extraDestinations: panelDestinations,
+  /* Whether this process may still be switched to live without a restart. */
+  modeSwitchable: () => {
+    const forced = String(process.env.PUBLISH_GUARD_MODE || '').trim().toLowerCase();
+    /* Nothing set, already live, or set *by the .env this panel can rewrite*:
+       all switchable. Only a value exported by the shell (or the .bat) wins. */
+    if (!forced || forced === 'live') return true;
+    return envFileKeys.includes('PUBLISH_GUARD_MODE');
+  }
 });
 
 /* Freshness of this process, readable from disk without asking the server.
@@ -376,6 +394,37 @@ async function handleOps(req, res, url) {
    * laptop. Arming is explicit, time-boxed and visible in the panel; the gate 3
    * approval and the destination allowlist still apply to every post.
    */
+  /*
+   * Turn real publishing on, from the panel, in one click.
+   *
+   * This writes PUBLISH_GUARD_MODE=live to .env (so a restart keeps it) and then
+   * switches this process. It deliberately does *not* arm publishing: the posts
+   * still wait behind the separate "باز کردن انتشار" switch, which expires.
+   */
+  if (url.pathname === '/api/ops/guard/enable-live' && req.method === 'POST') {
+    await refreshPanelDestinations().catch(() => {});
+    const check = guard.canEnableLive();
+    if (!check.ok) return sendJson(res, 409, { ok: false, error: { code: check.reason, message: check.message } });
+    if (!check.already) {
+      /* Persist first: if the file cannot be written, do not pretend to be live. */
+      let text = '';
+      try { text = fs.readFileSync(ENV_FILE, 'utf8'); } catch { text = ''; }
+      const pattern = /^\s*PUBLISH_GUARD_MODE\s*=.*$/m;
+      const next = pattern.test(text)
+        ? text.replace(pattern, 'PUBLISH_GUARD_MODE=live')
+        : `${text.replace(/\s*$/, '')}\nPUBLISH_GUARD_MODE=live\n`;
+      try {
+        if (text) fs.copyFileSync(ENV_FILE, `${ENV_FILE}.bak-${Date.now()}`);
+        fs.writeFileSync(ENV_FILE, next, { mode: 0o600 });
+      } catch (error) {
+        return sendJson(res, 500, { ok: false, error: { code: 'ENV_WRITE_FAILED', message: `ذخیره در .env ممکن نشد: ${error.message}` } });
+      }
+      process.env.PUBLISH_GUARD_MODE = 'live';
+      guard.enableLive({ note: 'panel' });
+      console.log('[nasra] publish guard switched to live from the panel; publication still needs arming');
+    }
+    return sendJson(res, 200, { ok: true, data: { mode: guard.mode, ...guard.armState(), destinations: [...new Set([...guard.allowlist, ...panelDestinations()])] } });
+  }
   if (url.pathname === '/api/ops/guard/arm' && req.method === 'POST') {
     /* The owner may have saved the channel seconds ago; read it now, not 30s later. */
     await refreshPanelDestinations().catch(() => {});
