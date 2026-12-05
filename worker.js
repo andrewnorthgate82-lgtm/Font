@@ -288,8 +288,31 @@ async function getSetting(db, key, fallback = null) {
 async function putSetting(db, key, value) {
   await dbRun(db, 'INSERT INTO studio_settings (key,value_json,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at', [key, json(value), isoNow()]);
 }
+/*
+ * The owner copies what Telegram shows them, which is a link:
+ * https://t.me/nasramarket. The Bot API does not accept that as a chat id — it
+ * answers "chat not found" on every publish, and the panel happily displays the
+ * link as if it were correct. Normalise on read *and* on save, because the bad
+ * value is already stored on machines that used the old panel.
+ */
+function normalizeChannelRef(value) {
+  const raw = String(value == null ? '' : value).trim();
+  if (!raw) return '';
+  const link = raw.match(/^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/(?:s\/)?([A-Za-z0-9_]{4,})\/?$/i);
+  let out = link ? `@${link[1]}` : raw;
+  /* A bare public username is also accepted: "nasramarket" means "@nasramarket".
+     Numeric ids (-100…) and @names are left exactly as they are. */
+  if (/^[A-Za-z][A-Za-z0-9_]{3,}$/.test(out)) out = `@${out}`;
+  return out;
+}
+
 async function generalSettings(db) {
-  return await getSetting(db, 'general', { timezone: 'Asia/Tehran', global_daily_token_cap: 150000, global_daily_request_cap: 250, carousel_strict_no_mixed: true });
+  const settings = await getSetting(db, 'general', { timezone: 'Asia/Tehran', global_daily_token_cap: 150000, global_daily_request_cap: 250, carousel_strict_no_mixed: true });
+  return {
+    ...settings,
+    tg_channel_id: normalizeChannelRef(settings.tg_channel_id),
+    rubika_channel_id: String(settings.rubika_channel_id || '').trim()
+  };
 }
 
 function securityHeaders(extra = {}) {
@@ -2913,6 +2936,7 @@ async function handleApi(request, env, db, ctx, url) {
     const allowed = ['studio_title', 'tg_channel_id', 'rubika_channel_id', 'ig_auth_mode', 'ig_api_version', 'global_daily_token_cap', 'global_daily_request_cap', 'r2_enabled', 'r2_public_base_url', 'backup_keep_snapshots', 'carousel_strict_no_mixed', 'default_posting_hours'];
     const next = { ...old };
     for (const key of allowed) if (key in body) next[key] = body[key];
+    if ('tg_channel_id' in body) next.tg_channel_id = normalizeChannelRef(body.tg_channel_id);
     if (next.ig_auth_mode && !['auto', 'instagram', 'facebook'].includes(next.ig_auth_mode)) throw new HttpError(400, 'INVALID_AUTH_MODE', 'مسیر توکن اینستاگرام معتبر نیست');
     if (next.r2_public_base_url && !validateHttpUrl(next.r2_public_base_url).ok) throw new HttpError(400, 'INVALID_R2_URL', 'R2 public base URL باید HTTPS معتبر باشد');
     next.global_daily_token_cap = clamp(asInt(next.global_daily_token_cap, 150000), 1000, 10000000);
@@ -3436,3 +3460,5 @@ export default {
     }));
   }
 };
+
+export { normalizeChannelRef };

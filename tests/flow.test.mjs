@@ -19,7 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { openSqliteD1 } from '../server/d1-sqlite.mjs';
-import worker from '../worker.js';
+import worker, { normalizeChannelRef } from '../worker.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -172,4 +172,37 @@ test('the packaged zip ships those exact CRLF bytes', () => {
   const crlf = listing.toString('latin1').split('\r\n').length - 1;
   assert.ok(lf > 0);
   assert.equal(lf, crlf, 'the zip contains an LF-only .bat; Windows will misparse it');
+});
+
+test('a channel link is accepted and turned into what the Bot API needs', () => {
+  /*
+   * The owner pastes what Telegram shows them — https://t.me/nasramarket — and
+   * the old panel stored it verbatim. publish then failed with "chat not found"
+   * while the panel displayed the link as if it were correct.
+   */
+  assert.equal(normalizeChannelRef('https://t.me/nasramarket'), '@nasramarket');
+  assert.equal(normalizeChannelRef('http://t.me/nasramarket/'), '@nasramarket');
+  assert.equal(normalizeChannelRef('t.me/nasramarket'), '@nasramarket');
+  assert.equal(normalizeChannelRef('https://telegram.me/nasramarket'), '@nasramarket');
+  assert.equal(normalizeChannelRef('@nasramarket'), '@nasramarket');
+  assert.equal(normalizeChannelRef('nasramarket'), '@nasramarket');
+  /* Numeric private-channel ids must survive untouched. */
+  assert.equal(normalizeChannelRef('-1001234567890'), '-1001234567890');
+  assert.equal(normalizeChannelRef('  -1001234567890  '), '-1001234567890');
+  assert.equal(normalizeChannelRef(''), '');
+  assert.equal(normalizeChannelRef(null), '');
+});
+
+test('saving a channel link stores the @username, not the link', async () => {
+  const db = freshDb();
+  const env = brainEnv(db);
+  const s = await signedIn(env);
+  await call(s, '/api/settings', { tg_channel_id: 'https://t.me/nasramarket', studio_title: 'نسرا' }, 'PUT');
+  const saved = await db.prepare("SELECT value_json FROM studio_settings WHERE key='general'").first();
+  assert.equal(JSON.parse(saved.value_json).tg_channel_id, '@nasramarket');
+  /* The stored link from before this fix is repaired on read as well. */
+  await db.prepare("UPDATE studio_settings SET value_json=? WHERE key='general'").bind(JSON.stringify({ tg_channel_id: 'https://t.me/nasramarket' })).run();
+  const read = await call(s, '/api/settings', {}, 'GET');
+  assert.equal((await read.json()).data.tg_channel_id, '@nasramarket');
+  db.close();
 });
