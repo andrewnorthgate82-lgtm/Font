@@ -119,8 +119,19 @@ function sha256(value) {
 }
 
 export class PublishGuard {
-  constructor({ mode = 'dry_run', allowlist = [], ownerChatIds = [], approvalTtlMs = 10 * 60 * 1000, clock = Date.now } = {}) {
+  /**
+   * `armTtlMs` is the "publish this hour" switch the owner flips in the panel.
+   * A token still proves intent; arming only removes the *extra trip* of issuing
+   * that token for every single post, which is the step that kept the first real
+   * publish from happening. It is time-boxed on purpose: an armed guard expires.
+   */
+  constructor({ mode = 'dry_run', allowlist = [], ownerChatIds = [], approvalTtlMs = 10 * 60 * 1000, armTtlMs = 15 * 60 * 1000, clock = Date.now, extraDestinations = null } = {}) {
     this.mode = mode === 'live' ? 'live' : 'dry_run';
+    this.armTtlMs = Math.max(60 * 1000, Number(armTtlMs) || 15 * 60 * 1000);
+    /* A callback, not a snapshot: the destination the owner saves in the panel
+       is the destination they publish to, and it must count without a restart. */
+    this.extraDestinations = typeof extraDestinations === 'function' ? extraDestinations : null;
+    this.armedUntil = 0;
     this.allowlist = allowlist.map(String).map(v => v.trim()).filter(Boolean);
     // Owner DMs are notifications, not publications: a sendMessage to the
     // owner's own chat never becomes a public post, so it is not gated.
@@ -132,11 +143,46 @@ export class PublishGuard {
     this.stats = { allowed: 0, blocked: 0, dry_run: 0 };
   }
 
+  /*
+   * Add a destination that is already an explicit setting elsewhere (the channel
+   * in .env or the one saved in the panel). Without this the owner had to type
+   * the same channel id twice — once to publish to it, once to allow it — and
+   * only discovered the second copy when `live` refused to start.
+   */
+  allow(...destinations) {
+    const added = [];
+    for (const raw of destinations.flat()) {
+      const value = String(raw ?? '').trim();
+      if (!value || this.allowlist.includes(value)) continue;
+      this.allowlist.push(value);
+      added.push(value);
+    }
+    return added;
+  }
+
+  /* True when at least one destination was declared, in .env or in the panel. */
+  hasDestinations() {
+    return this.allowlist.length > 0 || this.#extra().length > 0;
+  }
+
   /* Requests are blocked unless their destination chat/channel is allowlisted. */
   destinationAllowed(action) {
-    if (!this.allowlist.length) return false;
-    if (!action.chatId) return true; // Instagram has no chat id; approval + mode govern it.
-    return this.allowlist.includes(action.chatId);
+    if (!action.chatId) {
+      /* Instagram has no chat id; approval + mode govern it, but only when at
+         least one destination was declared on purpose. */
+      return this.allowlist.length > 0 || this.#extra().length > 0;
+    }
+    if (this.allowlist.includes(action.chatId)) return true;
+    return this.#extra().includes(String(action.chatId));
+  }
+
+  #extra() {
+    if (!this.extraDestinations) return [];
+    try {
+      return (this.extraDestinations() || []).map(v => String(v || '').trim()).filter(Boolean);
+    } catch {
+      return [];
+    }
   }
 
   fingerprint(action) {
@@ -165,6 +211,36 @@ export class PublishGuard {
     this.approvals.set(record.token_hash, record);
     this.#prune();
     return { ...record, token_hash: undefined, token };
+  }
+
+  /* Arm publishing for a bounded window. Explicit, visible and reversible. */
+  arm({ minutes = null, note = '' } = {}) {
+    const span = Math.min(120, Math.max(1, Number(minutes) || Math.round(this.armTtlMs / 60000)));
+    this.armedUntil = this.clock() + span * 60 * 1000;
+    this.armNote = String(note || '').slice(0, 200);
+    this.record({ platform: '-', action: 'arm', decision: 'armed', reason: 'OWNER_ARMED', note: this.armNote });
+    return this.armState();
+  }
+
+  disarm() {
+    const wasArmed = this.isArmed();
+    this.armedUntil = 0;
+    this.record({ platform: '-', action: 'disarm', decision: 'disarmed', reason: 'OWNER_DISARMED' });
+    return { ...this.armState(), was_armed: wasArmed };
+  }
+
+  isArmed() {
+    return this.mode === 'live' && this.armedUntil > this.clock();
+  }
+
+  armState() {
+    const armed = this.isArmed();
+    return {
+      armed,
+      armed_until: armed ? new Date(this.armedUntil).toISOString() : null,
+      minutes_left: armed ? Math.max(0, Math.round((this.armedUntil - this.clock()) / 60000)) : 0,
+      note: armed ? this.armNote || '' : ''
+    };
   }
 
   listApprovals() {
@@ -232,8 +308,15 @@ export class PublishGuard {
       this.stats.blocked += 1;
       return { decision: 'block', status: 'blocked', reason: 'DESTINATION_NOT_ALLOWLISTED' };
     }
-    const approval = this.#consume(approvalToken, action);
+    let approval = this.#consume(approvalToken, action);
     if (!approval.ok) {
+      /* Armed publishing: the owner already said "publish what I approved, for the
+         next N minutes". Scoping is unchanged (allowlist + gate 3 upstream). */
+      if (this.isArmed()) {
+        this.record({ ...action, decision: 'pass', reason: 'OWNER_ARMED' });
+        this.stats.allowed += 1;
+        return { decision: 'pass', status: 'allowed', reason: 'OWNER_ARMED' };
+      }
       this.record({ ...action, decision: 'block', reason: approval.reason });
       this.stats.blocked += 1;
       return { decision: 'block', status: 'blocked', reason: approval.reason };
@@ -260,7 +343,16 @@ export class PublishGuard {
  * Kept here rather than inline in index.mjs so the whole decision is testable
  * without starting a server. `realFetch` is injected for the same reason.
  */
-export function guardedFetch({ guard, realFetch, mediaStore = null, approvalToken = () => process.env.PUBLISH_APPROVAL_TOKEN || '', logger = console }) {
+export function guardedFetch({ guard, realFetch, mediaStore = null, approvalToken = () => process.env.PUBLISH_APPROVAL_TOKEN || '', logger = console, redirectTelegramTo = '' }) {
+  /*
+   * A test hook, and nothing more: the decision is always made about the real
+   * api.telegram.org request first, and only an allowed send is rewritten to a
+   * local fake. It cannot turn a blocked publish into an allowed one.
+   */
+  const redirect = String(redirectTelegramTo || '').replace(/\/+$/, '');
+  const rewrite = url => (redirect && safeHost(url) === 'api.telegram.org'
+    ? url.replace(/^https:\/\/api\.telegram\.org/, redirect)
+    : url);
   return async (input, init = {}) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input?.url;
     const method = init?.method || (typeof input === 'object' ? input?.method : null) || 'GET';
@@ -270,15 +362,52 @@ export function guardedFetch({ guard, realFetch, mediaStore = null, approvalToke
     const decision = guard.decide(action, { approvalToken: approvalToken() });
     if (decision.decision !== 'pass') {
       logger.warn(`[publish-guard] blocked ${action.platform}/${action.action} (${decision.reason})`);
-      return dryRunResponse(action);
+      return decision.reason === 'GUARD_DRY_RUN' ? dryRunResponse(action) : blockedResponse(action, decision.reason);
     }
     logger.warn(`[publish-guard] ALLOWED ${action.platform}/${action.action} after explicit owner confirmation`);
     /* A file the owner uploaded exists only on this machine, so the JSON send
        would ask Telegram to fetch a URL it cannot reach: send the bytes. */
     const plan = action.platform === 'telegram' && mediaStore ? needsMultipartUpload(url, init) : null;
-    if (plan) return await performMultipartUpload(realFetch, mediaStore, { url, init, plan });
+    if (plan) return await performMultipartUpload(realFetch, mediaStore, { url: rewrite(url), init, plan });
+    if (redirect) return realFetch(rewrite(url), init);
     return realFetch(input, init);
   };
+}
+
+/*
+ * Why a publish did not happen, in the words the owner will read in the job's
+ * last_error. Saying "dry_run" when the real reason was "nobody opened the
+ * guard" sends the owner to fix the wrong thing — which is exactly what
+ * happened on the first attempt at a real post.
+ */
+const BLOCK_REASONS = {
+  GUARD_DRY_RUN: 'حالت تمرینی (dry_run) روشن است؛ هیچ پستی بیرون نمی‌رود',
+  APPROVAL_REQUIRED: 'انتشار قفل است؛ در صفحهٔ اتوپایلوت دکمهٔ «باز کردن انتشار» را بزنید',
+  APPROVAL_INVALID_OR_EXPIRED: 'اجازهٔ انتشار منقضی شده است؛ دوباره «باز کردن انتشار» را بزنید',
+  APPROVAL_PLATFORM_MISMATCH: 'اجازهٔ انتشار برای پلتفرم دیگری صادر شده است',
+  APPROVAL_ACTION_MISMATCH: 'اجازهٔ انتشار برای نوع ارسال دیگری صادر شده است',
+  DESTINATION_NOT_ALLOWLISTED: 'کانال مقصد در فهرست مجاز نیست؛ شناسهٔ کانال را در تنظیمات یا PUBLISH_ALLOWLIST بگذارید'
+};
+
+export function blockedResponse(action, reason = 'GUARD_DRY_RUN') {
+  const why = BLOCK_REASONS[reason] || reason;
+  const payload = {
+    ok: false,
+    error_code: 403,
+    description: `NASRA_GUARD_BLOCKED[${reason}]: ${why}`,
+    result: {
+      message_id: 0,
+      id: `guard-blocked-${Date.now()}`,
+      blocked: true,
+      platform: action.platform,
+      action: action.action,
+      reason
+    }
+  };
+  return new Response(JSON.stringify(payload), {
+    status: 403,
+    headers: { 'Content-Type': 'application/json', 'X-Nasra-Guard': 'blocked', 'X-Nasra-Guard-Reason': reason }
+  });
 }
 
 /* Stub response handed to the worker instead of a real external publish. */

@@ -173,6 +173,30 @@ test('the guard sends an uploaded photo as multipart, and only when approved', a
   assert.deepEqual(Buffer.from(await sent[0].options.body.get('photo').arrayBuffer()), PNG);
 });
 
+test('a blocked publish reports its real reason, not "dry_run"', async () => {
+  const { PublishGuard, guardedFetch } = await import('../server/publish-guard.mjs');
+  const quiet = { warn() {}, log() {} };
+  const sent = [];
+  const realFetch = async () => { sent.push(1); return new Response('{}', { status: 200 }); };
+  const url = 'https://api.telegram.org/bot123:abc/sendMessage';
+  const init = { method: 'POST', body: JSON.stringify({ chat_id: '@testchannel', text: 'hi' }) };
+
+  /* live, allowlisted, but the owner has not opened the guard. */
+  const locked = new PublishGuard({ mode: 'live', allowlist: ['@testchannel'], ownerChatIds: [] });
+  const response = await guardedFetch({ guard: locked, realFetch, logger: quiet })(url, init);
+  const body = await response.json();
+  assert.equal(sent.length, 0);
+  assert.match(body.description, /APPROVAL_REQUIRED/);
+  assert.match(body.description, /انتشار قفل است/);
+  assert.doesNotMatch(body.description, /dry_run/);
+
+  /* a destination nobody allowed says so, and names the fix. */
+  const other = { method: 'POST', body: JSON.stringify({ chat_id: '@elsewhere', text: 'hi' }) };
+  const wrong = await (await guardedFetch({ guard: locked, realFetch, logger: quiet })(url, other)).json();
+  assert.match(wrong.description, /DESTINATION_NOT_ALLOWLISTED/);
+  assert.match(wrong.description, /فهرست مجاز/);
+});
+
 test('an uploaded PNG is converted to JPEG so Instagram will accept it', () => {
   /* Build a real 32x32 RGB PNG: the converter refuses tiny or interlaced images,
      and a failed conversion must leave the file alone rather than corrupt it. */

@@ -1600,7 +1600,13 @@ async function tgRequest(env, method, payload = {}) {
   if (!env.TG_BOT_TOKEN) throw new AgentError('NOT_CONFIGURED', 'TG_BOT_TOKEN تنظیم نشده است');
   const response = await fetch(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || !data.ok) throw new AgentError('TG_API_ERROR', str(data.description || `Telegram HTTP ${response.status}`, 600));
+  if (!response.ok || !data.ok) {
+    const description = str(data.description || `Telegram HTTP ${response.status}`, 600);
+    /* The local publish guard refused to send. Nothing left the machine, so this
+       is not an ambiguous external result and must never be treated as one. */
+    if (description.startsWith('NASRA_GUARD_')) throw new AgentError('PUBLISH_BLOCKED', description);
+    throw new AgentError('TG_API_ERROR', description);
+  }
   return data.result;
 }
 async function sendTelegramNotice(env, db, text, extra = {}) {
@@ -1651,7 +1657,11 @@ async function rubikaRequest(env, method, payload = {}) {
   // https://rubika.ir/botapi/methods — no session login or unofficial library.
   const response = await fetch(`https://botapi.rubika.ir/v3/${env.RUBIKA_BOT_TOKEN}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.status === 'ERROR' || data.ok === false) throw new AgentError('RUBIKA_API_ERROR', str(data?.message || data?.error || `Rubika HTTP ${response.status}`, 600));
+  if (!response.ok || data.status === 'ERROR' || data.ok === false) {
+    const description = str(data?.message || data?.error || `Rubika HTTP ${response.status}`, 600);
+    if (description.startsWith('NASRA_GUARD_')) throw new AgentError('PUBLISH_BLOCKED', description);
+    throw new AgentError('RUBIKA_API_ERROR', description);
+  }
   return data?.data || data;
 }
 async function rubikaChannelPublish(env, db, content) {
@@ -1792,7 +1802,14 @@ async function processPublishJob(env, db, jobOrId) {
       publishRequested = true;
       const result = await telegramChannelPublish(env, db, content);
       const messageId = result?.message_id || result?.[0]?.message_id || null;
-      await dbRun(db, "UPDATE publish_jobs SET status='PUBLISHED',external_media_id=?,published_at=?,locked_at=NULL,last_error=NULL,updated_at=? WHERE id=?", [messageId ? String(messageId) : null, isoNow(), isoNow(), job.id]);
+      /* A link the owner can click is the whole point of a "did it really go
+         out?" check. Only a public @username has one; a numeric -100… id does
+         not, and inventing a URL there would be a dead link. */
+      const channel = String((await generalSettings(db)).tg_channel_id || '').trim();
+      const postUrl = messageId && /^@[A-Za-z0-9_]{4,}$/.test(channel)
+        ? `https://t.me/${channel.slice(1)}/${messageId}`
+        : null;
+      await dbRun(db, "UPDATE publish_jobs SET status='PUBLISHED',external_media_id=?,published_url=?,published_at=?,locked_at=NULL,last_error=NULL,updated_at=? WHERE id=?", [messageId ? String(messageId) : null, postUrl, isoNow(), isoNow(), job.id]);
       await audit(db, 'owner_approved_system', 'published', 'publish_job', job.id, { platform: 'telegram', content_id: content.id });
     } else if (job.platform === 'rubika') {
       if (!(await platformConfigured(db, 'rubika', env))) return { manual: await markPublishManual(db, job, content, 'اعتبارنامه یا کانال روبیکا تنظیم نشده است') };
@@ -1808,6 +1825,16 @@ async function processPublishJob(env, db, jobOrId) {
       const pack = await markPublishManual(db, job, content, error.message);
       await updateContentAfterPublish(db, content.id);
       return { manual: pack };
+    }
+    /*
+     * The publish guard refused this send: nothing was transmitted. A refusal is
+     * a decision, not an unknown result, so the job stays ready and re-sendable
+     * with a reason the owner can act on. Treating it like a possible duplicate
+     * is what made the very first real post impossible to retry.
+     */
+    if (error.code === 'PUBLISH_BLOCKED') {
+      const pack = await markPublishManual(db, job, content, str(error.message, 1000));
+      return { blocked: true, reason: str(error.message, 1000), manual: pack };
     }
     // Once an external send may have reached the platform, never blind-retry
     // it: Telegram/Rubika also have no universal idempotency key.

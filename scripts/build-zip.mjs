@@ -86,7 +86,8 @@ const FILES = [
   /* the only documents a laptop owner needs */
   'START-HERE.fa.md',
   'LAPTOP.fa.md',
-  'TELEGRAM-CONTROL.fa.md'
+  'TELEGRAM-CONTROL.fa.md',
+  'PUBLISH-FIRST.fa.md'
 ];
 
 /* Kept in the repository, deliberately not in the laptop package. */

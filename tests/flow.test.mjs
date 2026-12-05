@@ -94,6 +94,28 @@ test('gate 3 is never bypassed by publish-now', async () => {
   db.close();
 });
 
+test('a refused publish says why and stays re-sendable instead of looking duplicated', async () => {
+  const db = freshDb();
+  const env = brainEnv(db);
+  const s = await signedIn(env);
+  const now = new Date().toISOString();
+  await db.prepare(`INSERT INTO content_items (id,title,pillar,state,state_version,current_version,target_platforms_json,created_at,updated_at)
+    VALUES ('c9','پست آزمایشی','سواد خبری','SCHEDULED',1,1,'["telegram"]',?,?)`).bind(now, now).run();
+  await db.prepare(`INSERT INTO gate_decisions (id,content_id,gate_number,version,status,created_at) VALUES ('g9','c9',3,1,'APPROVED',?)`).bind(now).run();
+  await db.prepare(`INSERT INTO publish_jobs (id,content_id,gate3_version,platform,status,scheduled_at_utc,scheduled_jalali,idempotency_key,run_after,created_at,updated_at)
+    VALUES ('j9','c9',1,'telegram','MANUAL_READY',?,?, 'k9', ?,?,?)`).bind(now, '1405/09/15 21:00', now, now, now).run();
+
+  /* No token: the platform check stops it before any request is built. */
+  const response = await call(s, '/api/publish-jobs/j9/publish-now', {});
+  assert.equal(response.status, 200);
+  const row = await db.prepare("SELECT status,last_error FROM publish_jobs WHERE id='j9'").first();
+  assert.equal(row.status, 'MANUAL_READY');
+  assert.match(row.last_error, /تلگرام/);
+  assert.doesNotMatch(row.last_error, /نامشخص/, 'a refusal is a decision, not an unknown external result');
+  assert.doesNotMatch(row.last_error, /dry_run/);
+  db.close();
+});
+
 test('the panel offers exactly one obvious action per situation', () => {
   const pages = fs.readFileSync(path.join(ROOT, 'public/js/pages.js'), 'utf8');
   assert.match(pages, /id="flow-run"/, 'the build-and-advance button exists');

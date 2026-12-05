@@ -49,14 +49,6 @@ if (process.env.NASRA_QUIET !== '1') {
   console.log(JSON.stringify(configSummary(config), null, 2));
 }
 
-if (!validation.ok) {
-  console.error('[nasra] configuration is incomplete:');
-  for (const problem of validation.problems) console.error(`  ✗ ${problem}`);
-  console.error('\n[nasra] nothing was started. See .env.example for the required values.');
-  process.exit(1);
-}
-for (const warning of validation.warnings) console.warn(`[nasra] warning: ${warning}`);
-
 fs.mkdirSync(config.dataDir, { recursive: true });
 fs.mkdirSync(config.backup.dir, { recursive: true });
 
@@ -74,11 +66,84 @@ try {
 }
 console.log(`[nasra] sqlite ready: ${path.relative(ROOT, config.dbFile)} (WAL, foreign_keys, busy_timeout=${config.dbBusyTimeoutMs}ms)`);
 
+/*
+ * `live` needs a destination it is allowed to publish to. The owner may have
+ * declared that destination once already — in TELEGRAM_CHANNEL_ID or in the
+ * panel settings — so count that as the allowlist instead of refusing to start
+ * over a duplicate the owner cannot see. An explicit PUBLISH_ALLOWLIST still
+ * wins and is still the only source when it is non-empty.
+ */
+function envChannelCandidates() {
+  const found = [];
+  for (const value of [process.env.TELEGRAM_CHANNEL_ID, process.env.TG_CHANNEL_ID]) {
+    const v = String(value || '').trim();
+    if (v) found.push(v);
+  }
+  return found;
+}
+
+/* The D1 adapter is promise-based, so this cannot be a synchronous read. */
+async function savedChannelCandidates() {
+  const found = [];
+  try {
+    /* The panel saves channels inside the `general` settings row, which is also
+       what the publish path reads. */
+    const result = await db.prepare("SELECT value_json FROM studio_settings WHERE key='general'").all();
+    for (const row of result?.results || result || []) {
+      let parsed = {};
+      try { parsed = JSON.parse(row.value_json || '{}') || {}; } catch { parsed = {}; }
+      for (const value of [parsed.tg_channel_id, parsed.rubika_channel_id]) {
+        const v = String(value || '').trim();
+        if (v) found.push(v);
+      }
+    }
+  } catch { /* settings are optional here; fall back to .env only */ }
+  return found;
+}
+
+const derivedFromPanel = config.guard.mode === 'live' && !config.guard.allowlist.length ? await savedChannelCandidates() : [];
+if (config.guard.mode === 'live' && !config.guard.allowlist.length) {
+  const derived = [...derivedFromPanel, ...envChannelCandidates()];
+  if (derived.length) {
+    config.guard.allowlist = derived.map(String).filter(Boolean);
+    console.log(`[nasra] publish guard allowlist taken from the channel already configured: ${config.guard.allowlist.join(', ')}`);
+    validation.problems = validation.problems.filter(p => !/PUBLISH_ALLOWLIST/.test(p));
+    validation.ok = validation.problems.length === 0;
+  }
+}
+
+if (!validation.ok) {
+  console.error('[nasra] configuration is incomplete:');
+  for (const problem of validation.problems) console.error(`  ✗ ${problem}`);
+  console.error('\n[nasra] nothing was started. See .env.example for the required values.');
+  process.exit(1);
+}
+for (const warning of validation.warnings) console.warn(`[nasra] warning: ${warning}`);
+
+/*
+ * Where the guard reads destinations that live in the panel. A channel saved in
+ * Settings is a deliberate choice by the owner, so it is allowed without being
+ * retyped in .env — the same channel must not have to be entered twice.
+ *
+ * The adapter is asynchronous, so the rows are cached and refreshed in the
+ * background; the guard needs a synchronous answer on every publish request.
+ */
+let panelDestinationCache = [];
+async function refreshPanelDestinations() {
+  panelDestinationCache = await savedChannelCandidates();
+  return panelDestinationCache;
+}
+function panelDestinations() {
+  return [...panelDestinationCache, ...envChannelCandidates()];
+}
+
 const guard = new PublishGuard({
   mode: config.guard.mode,
   allowlist: config.guard.allowlist,
   ownerChatIds: [process.env.TG_OWNER_CHAT_ID || ''],
-  approvalTtlMs: config.guard.approvalTtlMs
+  approvalTtlMs: config.guard.approvalTtlMs,
+  armTtlMs: config.guard.armTtlMs,
+  extraDestinations: panelDestinations
 });
 
 /* Freshness of this process, readable from disk without asking the server.
@@ -87,6 +152,9 @@ function refreshHeartbeat() {
   return writeHeartbeat(config.dataDir, { port: config.port, url: `http://localhost:${config.port}`, version: APP_VERSION });
 }
 refreshHeartbeat();
+await refreshPanelDestinations();
+const panelTimer = setInterval(() => { refreshPanelDestinations().catch(() => {}); }, 30 * 1000);
+if (typeof panelTimer.unref === 'function') panelTimer.unref();
 const heartbeatTimer = setInterval(refreshHeartbeat, 30 * 1000);
 if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
 
@@ -143,7 +211,13 @@ let guardInstalled = false;
 function installGuard() {
   if (guardInstalled) return;
   guardInstalled = true;
-  globalThis.fetch = guardedFetch({ guard, realFetch, mediaStore, logger: console });
+  globalThis.fetch = guardedFetch({
+    guard,
+    realFetch,
+    mediaStore,
+    logger: console,
+    redirectTelegramTo: config.telegramRedirectBaseUrl
+  });
 }
 
 function uninstallGuard() {
@@ -291,8 +365,31 @@ async function handleOps(req, res, url) {
   if (url.pathname === '/api/ops/guard' && req.method === 'GET') {
     return sendJson(res, 200, {
       ok: true,
-      data: { mode: guard.mode, allowlist: guard.allowlist, approvals: guard.listApprovals(), stats: guard.stats, recent: guard.recent(40) }
+      data: { mode: guard.mode, allowlist: [...new Set([...guard.allowlist, ...panelDestinations()])], approvals: guard.listApprovals(), stats: guard.stats, recent: guard.recent(40), ...guard.armState() }
     });
+  }
+  /*
+   * "Let the next approved posts actually go out."
+   *
+   * Before this, every single publish needed its own approval token, which meant
+   * the owner had to run curl or click a hidden button for post #1 to leave the
+   * laptop. Arming is explicit, time-boxed and visible in the panel; the gate 3
+   * approval and the destination allowlist still apply to every post.
+   */
+  if (url.pathname === '/api/ops/guard/arm' && req.method === 'POST') {
+    /* The owner may have saved the channel seconds ago; read it now, not 30s later. */
+    await refreshPanelDestinations().catch(() => {});
+    if (guard.mode !== 'live') {
+      return sendJson(res, 409, { ok: false, error: { code: 'GUARD_DRY_RUN', message: 'گارد روی dry_run است؛ ابتدا PUBLISH_GUARD_MODE=live کنید و برنامه را دوباره اجرا کنید' } });
+    }
+    if (!guard.hasDestinations()) {
+      return sendJson(res, 409, { ok: false, error: { code: 'ALLOWLIST_EMPTY', message: 'هیچ مقصدی مجاز نیست: نه شناسهٔ کانال در تنظیمات هست و نه PUBLISH_ALLOWLIST در .env' } });
+    }
+    const body = await readJsonBody(req);
+    return sendJson(res, 200, { ok: true, data: guard.arm({ minutes: body.minutes, note: body.note }) });
+  }
+  if (url.pathname === '/api/ops/guard/disarm' && req.method === 'POST') {
+    return sendJson(res, 200, { ok: true, data: guard.disarm() });
   }
   if (url.pathname === '/api/ops/guard/check' && req.method === 'POST') {
     const body = await readJsonBody(req);

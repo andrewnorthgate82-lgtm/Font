@@ -103,6 +103,9 @@ export function readConfig(env = process.env, { rootDir = process.cwd() } = {}) 
     telegramPolling: bool(env.TELEGRAM_POLLING, true),
     telegramPollTimeoutSec: int(env.TELEGRAM_POLL_TIMEOUT_SEC, 25, 1, 50),
     telegramBaseUrl: (env.TELEGRAM_BASE_URL || 'https://api.telegram.org').replace(/\/+$/, ''),
+    /* Only for tests and the local fake: publish worker.js's hard-coded
+       api.telegram.org URLs to whatever the owner (or a test) points at. */
+    telegramRedirectBaseUrl: (env.TELEGRAM_REDIRECT_BASE_URL || '').replace(/\/+$/, ''),
     allowInsecureTelegramBase: bool(env.ALLOW_INSECURE_TELEGRAM_BASE, false),
     ownerPassword: env.OWNER_PASSWORD || '',
     sessionSecret: env.SESSION_SECRET || '',
@@ -111,7 +114,9 @@ export function readConfig(env = process.env, { rootDir = process.cwd() } = {}) 
     guard: {
       mode: (env.PUBLISH_GUARD_MODE || 'dry_run').toLowerCase() === 'live' ? 'live' : 'dry_run',
       allowlist: list(env.PUBLISH_ALLOWLIST),
-      approvalTtlMs: int(env.PUBLISH_APPROVAL_TTL_SEC, 600, 30, 3600) * 1000
+      approvalTtlMs: int(env.PUBLISH_APPROVAL_TTL_SEC, 600, 30, 3600) * 1000,
+      /* How long "armed" publishing lasts. Bounded on purpose. */
+      armTtlMs: int(env.PUBLISH_ARM_MINUTES, 15, 1, 120) * 60 * 1000
     },
     backup: {
       dir: path.resolve(rootDir, env.BACKUP_DIR || path.join(dataDir, 'backups')),

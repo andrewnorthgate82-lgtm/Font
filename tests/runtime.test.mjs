@@ -128,6 +128,48 @@ test('approvals expire and the wrong platform is rejected', () => {
   assert.equal(guard.listApprovals().length, 0);
 });
 
+test('arming publishing lets an approved post out once, then expires on its own', () => {
+  let now = Date.now();
+  const guard = new PublishGuard({ mode: 'live', allowlist: [OWNER_CHAT], armTtlMs: 60000, clock: () => now });
+  const post = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: OWNER_CHAT }) });
+  assert.equal(guard.decide(post).reason, 'APPROVAL_REQUIRED');
+
+  const armed = guard.arm({ minutes: 1 });
+  assert.equal(armed.armed, true);
+  assert.equal(guard.decide(post).reason, 'OWNER_ARMED');
+  // arming is not a one-shot token: every post inside the window passes
+  assert.equal(guard.decide(post).decision, 'pass');
+
+  now += 61000;
+  assert.equal(guard.isArmed(), false);
+  assert.equal(guard.decide(post).reason, 'APPROVAL_REQUIRED');
+});
+
+test('arming cannot skip the destination allowlist, and dry_run cannot be armed', () => {
+  const guard = new PublishGuard({ mode: 'live', allowlist: [OWNER_CHAT] });
+  guard.arm({ minutes: 60 });
+  const elsewhere = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: '-1001234567890' }) });
+  assert.equal(guard.decide(elsewhere).reason, 'DESTINATION_NOT_ALLOWLISTED');
+
+  const dry = new PublishGuard({ mode: 'dry_run', allowlist: [OWNER_CHAT] });
+  assert.equal(dry.arm({ minutes: 60 }).armed, false);
+  const post = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: OWNER_CHAT }) });
+  assert.equal(dry.decide(post).reason, 'GUARD_DRY_RUN');
+});
+
+test('a channel saved in the panel counts as an allowed destination without an .env copy', () => {
+  const saved = ['@nasra_test'];
+  const guard = new PublishGuard({ mode: 'live', allowlist: [], extraDestinations: () => saved });
+  const post = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: '@nasra_test' }) });
+  assert.equal(guard.hasDestinations(), true);
+  assert.equal(guard.decide(post).reason, 'APPROVAL_REQUIRED', 'allowlisted, but still needs the owner switch');
+  guard.arm({ minutes: 5 });
+  assert.equal(guard.decide(post).decision, 'pass');
+  // a different channel is still refused even while armed
+  const other = classifyPublishRequest('https://api.telegram.org/bot1:x/sendMessage', { method: 'POST', body: JSON.stringify({ chat_id: '@someone_else' }) });
+  assert.equal(guard.decide(other).reason, 'DESTINATION_NOT_ALLOWLISTED');
+});
+
 /* --------------------------------------------------------------- sqlite */
 
 test('SQLite adapter survives a reopen and keeps writes', async () => {

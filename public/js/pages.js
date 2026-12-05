@@ -512,10 +512,18 @@ async function settingsPage() {
  * its own, and shows what it actually did.
  */
 async function autopilotPage() {
-  const [statusResult, guardResult] = await Promise.all([
+  const [statusResult, guardResult, settingsResult, integrationsResult] = await Promise.all([
     api('/api/ops/autopilot').catch(e => ({ data: null, error: e })),
-    api('/api/ops/guard').catch(() => ({ data: null }))
+    api('/api/ops/guard').catch(() => ({ data: null })),
+    api('/api/settings').catch(() => ({ data: {} })),
+    api('/api/integrations').catch(() => ({ data: {} }))
   ]);
+  /* The two things that silently stop a real post are a missing bot token and an
+     empty channel id. Show them here, next to the publish switch, not on a
+     settings page the owner has no reason to open. */
+  const settings = settingsResult.data || {};
+  const secrets = integrationsResult.data?.configured || {};
+  const channelId = String(settings.tg_channel_id || '').trim();
   const s = statusResult.data || {};
   const p = s.policy || { policy: 'off', enabled: false, platforms: ['telegram'], daily_slots: ['09:00', '21:00'], max_new_per_day: 2, require_source: true };
   const guard = guardResult.data || {};
@@ -548,6 +556,19 @@ async function autopilotPage() {
       <li>حالت <b>${escapeHtml(guard.mode === 'live' ? 'live' : 'dry_run')}</b> شیر اطمینان انتشار: ${guard.mode === 'live' ? 'ارسال واقعی فقط برای مقصدهای مجاز و با تأیید.' : 'هیچ ارسال واقعی از این پروسه خارج نمی‌شود.'}</li>
     </ul>`)}
     </div><div>
+    ${card('شیر انتشار', `<div class="status-grid">
+      <div class="status-row"><span>حالت گارد</span>${guard.mode === 'live' ? badge('live — ارسال واقعی', 'ok') : badge('dry_run — تمرین', 'warn')}</div>
+      <div class="status-row"><span>توکن ربات تلگرام</span>${secrets.TG_BOT_TOKEN ? badge('تنظیم شده', 'ok') : badge('تنظیم نشده', 'danger')}</div>
+      <div class="status-row"><span>کانال مقصد (تنظیمات)</span>${channelId ? badge(channelId, 'ok') : badge('خالی — در صفحهٔ تنظیمات پر کنید', 'danger')}</div>
+      <div class="status-row"><span>مقصدهای مجاز</span><strong>${guard.allowlist?.length ? escapeHtml(guard.allowlist.join(' , ')) : '—'}</strong></div>
+      <div class="status-row"><span>وضعیت قفل</span>${guard.armed ? badge(`باز تا ${number(guard.minutes_left)} دقیقهٔ دیگر`, 'ok') : badge('قفل', 'ok')}</div>
+    </div>
+    <p class="help" style="margin:10px 0 0">قفلِ باز یعنی «پست‌هایی که تأیید کرده‌ام، همین حالا بروند». گیت ۳ و فهرست مقصدهای مجاز برای هر پست مثل قبل بررسی می‌شوند؛ فقط سؤال «الان برود؟» یک‌بار به‌جای هر پست پرسیده می‌شود.</p>
+    <div class="form-actions">
+      <button class="btn primary" id="ap-arm" ${guard.mode === 'live' ? '' : 'disabled'}>${guard.armed ? 'تمدید ۱۵ دقیقه' : '🔓 باز کردن انتشار برای ۱۵ دقیقه'}</button>
+      <button class="btn ghost" id="ap-disarm" ${guard.armed ? '' : 'disabled'}>🔒 قفل کردن</button>
+    </div>
+    ${guard.mode === 'live' ? '' : notice('برای ارسال واقعی، در فایل .env مقدار PUBLISH_GUARD_MODE=live و PUBLISH_ALLOWLIST=شناسهٔ کانال تست را بگذارید، بعد برنامه را دوباره اجرا کنید.', 'info')}`)}
     ${card('تولید رسانه', `<div class="status-grid">
       <div class="status-row"><span>مدل تصویر</span>${image.configured ? badge('آماده', 'ok') : badge('تنظیم نشده', 'warn')}</div>
       <div class="status-row"><span>مدل فعال</span><code>${escapeHtml(image.working_model || '—')}</code></div>
@@ -582,6 +603,19 @@ async function autopilotPage() {
       if (payload.policy !== 'off' && !window.confirm(`سیاست «${policyLabels[payload.policy]}» ذخیره شود؟ ${payload.policy === 'off' ? '' : 'از این پس ماشین طبق همین قاعده تصمیم می‌گیرد.'}`)) return;
       try { await api('/api/ops/autopilot', { method: 'PUT', body: payload }); toast('سیاست ذخیره شد', 'success'); await renderRoute(); }
       catch (e) { showError(e); }
+    });
+    $('#ap-arm')?.addEventListener('click', async event => {
+      event.target.disabled = true;
+      try {
+        const r = await api('/api/ops/guard/arm', { method: 'POST', body: { minutes: 15, note: 'from panel' } });
+        toast(`انتشار باز شد تا ${number(r.data?.minutes_left)} دقیقهٔ دیگر`, 'success');
+        await renderRoute();
+      } catch (e) { showError(e); event.target.disabled = false; }
+    });
+    $('#ap-disarm')?.addEventListener('click', async event => {
+      event.target.disabled = true;
+      try { await api('/api/ops/guard/disarm', { method: 'POST', body: {} }); toast('انتشار قفل شد', 'success'); await renderRoute(); }
+      catch (e) { showError(e); event.target.disabled = false; }
     });
     $('#ap-media')?.addEventListener('click', async () => {
       try {
