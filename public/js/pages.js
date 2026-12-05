@@ -22,7 +22,7 @@ function gateForm(content, gate) {
   const ideas = parse(content.ideation_json, {})?.ideas || [];
   const validation = parse(content.validator_report_json, null);
   return `<form class="card gate-form" data-gate-form data-content-id="${escapeHtml(content.id)}" data-gate-number="${gate.gate_number}">
-    <div class="spread"><div><h3>${gateName(gate.gate_number)}</h3><p class="muted small">نسخه ${faDigits(gate.version)} · تصمیم فقط یک‌بار ثبت می‌شود؛ ارسال هم‌زمان «already decided» می‌گیرد.</p></div>${badge('در انتظار مالک', 'warn')}</div>
+    <div class="spread"><div><h3>${gateName(gate.gate_number)}</h3><p class="muted small">نسخه ${faDigits(gate.version)} · تصمیم فقط یک‌بار ثبت می‌شود؛ اگر دو بار بزنید، بار دوم «قبلاً تصمیم گرفته شده» می‌گیرد.</p></div>${badge('در انتظار مالک', 'warn')}</div>
     ${gate.gate_number === 1 ? `<div class="grid two" style="margin:15px 0">${ideas.map((idea, i) => `<label class="list-item check-label" style="align-items:flex-start"><input type="radio" name="selected_idea_index" value="${i}" ${i === 0 ? 'checked' : ''}><span><strong>${format(idea.format)} · ${escapeHtml(idea.hook || '')}</strong><br><span class="muted small">${escapeHtml(idea.angle || '')} — ${escapeHtml(idea.key_message || '')}</span><br><span class="small">CTA: ${escapeHtml(idea.cta || '')} · تلاش: ${escapeHtml(idea.effort || '')}</span></span></label>`).join('')}</div>` : ''}
     ${gate.gate_number === 2 ? factSummary(parse(content.fact_check_json, {})) : ''}
     ${gate.gate_number === 3 && validation ? `<div class="notice ${validation.ok ? 'ok' : 'danger'}" style="margin:12px 0">${validation.ok ? 'بررسی فنی بدون خطای مسدودکننده است.' : '<strong>خطاهای فنی پیش از تأیید:</strong>'}${(validation.issues || []).map(i => `<div>• ${escapeHtml(i.rule || '')}: ${escapeHtml(i.note || '')}</div>`).join('')}</div>` : ''}
@@ -33,6 +33,34 @@ function gateForm(content, gate) {
 function factSummary(fact) {
   const claims = fact?.claims || [];
   return `<div class="notice ${fact?.overall === 'pass' ? 'ok' : fact?.overall === 'block' ? 'danger' : 'warn'}" style="margin:12px 0"><strong>نتیجه راستی‌آزمایی: ${escapeHtml(fact?.overall || 'ثبت نشده')}</strong><p>${escapeHtml(fact?.notes || '')}</p>${claims.length ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>ادعا</th><th>حکم</th><th>اعتماد</th><th>پیشنهاد اصلاح</th></tr></thead><tbody>${claims.map(c => `<tr><td>${escapeHtml(c.claim)}</td><td>${badge(c.verdict, c.verdict === 'تأییدشده' ? 'ok' : 'warn')}</td><td>${escapeHtml(c.confidence || '')}</td><td>${escapeHtml(c.fix_suggestion || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small">ادعای قابل راستی‌آزمایی ثبت نشده است.</p>'}</div>`;
+}
+/*
+ * Why the fact-check stopped, in the owner's terms.
+ *
+ * The old sentence was "fix the script and rerun the agent" -- advice aimed at
+ * someone who wrote the script. They did not; an agent did. What they can
+ * actually do is (a) let it rewrite strictly inside their own playbook, or
+ * (b) drop the topic. Both are offered here, with the failing claims named.
+ */
+function factFailCard(content) {
+  const fact = parse(content.fact_check_json, {}) || {};
+  const claims = Array.isArray(fact.claims) ? fact.claims : [];
+  /* "Failed" means the fact-checker would not stand behind the claim, using the
+     same vocabulary the worker uses; an empty verdict counts as unverified. */
+  const unsupported = ['نیازمند منبع', 'نادرست', 'گمراه‌کننده', 'بدون منبع'];
+  const failed = claims.filter(c => { const v = String(c.verdict || '').trim(); return !v || unsupported.includes(v); });
+  const rows = failed.length
+    ? `<div class="table-wrap" style="margin-top:10px"><table class="table-compact"><thead><tr><th>ادعا</th><th>حکم</th><th>پیشنهاد اصلاح</th></tr></thead><tbody>${failed.map(c => `<tr><td>${escapeHtml(c.claim)}</td><td>${badge(c.verdict || '—', 'warn')}</td><td>${escapeHtml(c.fix_suggestion || '—')}</td></tr>`).join('')}</tbody></table></div>`
+    : '';
+  return `<div class="card"><div class="spread"><div><strong>راستی‌آزمایی جلوی این متن را گرفت</strong><p class="small muted" style="margin:6px 0 0">نتیجه: ${escapeHtml(fact.overall || 'نامشخص')}${fact.notes ? ` — ${escapeHtml(String(fact.notes).slice(0, 300))}` : ''}</p></div></div>
+    <p class="small" style="margin:12px 0 0">این یعنی ادعاهایی در متن هست که منبع تأییدشده ندارند. دو راه دارید — هیچ‌کدام باعث نمی‌شود چیزی بی‌منبع منتشر شود:</p>
+    ${rows}
+    <div class="form-actions" style="margin-top:14px">
+      <button class="btn primary" id="facts-repair">🛠 متن را دوباره بنویس (بدون ادعای بی‌منبع)</button>
+      <button class="btn ghost" id="facts-drop">رد کردن این سوژه</button>
+    </div>
+    <p class="small muted" style="margin-top:8px">«دوباره بنویس» متن را فقط بر پایهٔ ستون‌های پلی‌بوک شما بازنویسی می‌کند و بعد دوباره راستی‌آزمایی می‌شود. اگر باز هم رد شد، یعنی این سوژه از ستون‌های شما بیرون است.</p>
+  </div>`;
 }
 function bindGateForms(root = document) {
   root.querySelectorAll('[data-gate-form]').forEach(form => {
@@ -46,7 +74,8 @@ function bindGateForms(root = document) {
       try {
         const selected = form.querySelector('[name="selected_idea_index"]:checked')?.value;
         const result = await api(`/api/content/${encodeURIComponent(form.dataset.contentId)}/gates/${form.dataset.gateNumber}`, { method: 'POST', body: { decision, note, selected_idea_index: selected === undefined ? undefined : Number(selected) } });
-        toast(result.data?.already_decided ? 'already decided — این گیت قبلاً تصمیم گرفته شده است' : 'تصمیم ثبت شد؛ مراحل بعدی در پس‌زمینه اجرا می‌شوند', 'success');
+        const already = result.data?.already_decided;
+        toast(already ? 'این گیت قبلاً تصمیم گرفته شده است؛ تصمیم دوباره ثبت نشد' : 'تصمیم ثبت شد؛ مراحل بعدی در پس‌زمینه اجرا می‌شوند', already ? 'info' : 'success');
         closeModal(); await renderRoute(); refreshApprovalCount();
       } catch (error) { showError(error); button.disabled = false; }
     }));
@@ -252,7 +281,7 @@ async function contentPage(id) {
   const pendingGate = d.gates.find(g => g.status === 'PENDING' && g.version === c.current_version);
   const editorial = parse(c.editorial_json, {}) || {}; const script = parse(c.script_json, {}) || {};
   const versions = d.versions || [];
-  const html = `${intro(c.title, `${format(c.selected_format)} · ${stateName(c.state)} · نسخه ${faDigits(c.current_version)}`, '<button class="btn ghost" data-route-link="pipeline">بازگشت به کانبان</button><button class="btn primary" id="content-rerun">اجرای دوباره Agent</button>')}${stageTimeline(c)}${c.state === 'FACTCHECK_FAIL' ? notice('راستی‌آزمایی pass نشده است؛ تولید و تأیید گیت ۲ متوقف شده‌اند. سناریو/منابع را اصلاح کنید و از «اجرای دوباره Agent» گزینه سناریونویس را اجرا کنید.', 'danger') : ''}${pendingGate ? `<div class="card"><div class="spread"><div><strong>گام بعدی شما</strong><p class="small muted">${pendingGate.gate_number === 1 ? 'یک ایده انتخاب کنید و تأیید کنید؛ بقیه خودکار جلو می‌رود.' : 'اگر همه‌چیز درست است، یک کلیک کافی است.'}</p></div><button class="btn primary" id="content-approve-next">✓ تأیید و ادامه</button></div></div>` : ''}${pendingGate ? gateForm(c, pendingGate) : ''}
+  const html = `${intro(c.title, `${format(c.selected_format)} · ${stateName(c.state)} · نسخه ${faDigits(c.current_version)}`, '<button class="btn ghost" data-route-link="pipeline">بازگشت به کانبان</button><button class="btn primary" id="content-rerun">اجرای دوباره Agent</button>')}${stageTimeline(c)}${c.state === 'FACTCHECK_FAIL' ? factFailCard(c) : ''}${pendingGate ? `<div class="card"><div class="spread"><div><strong>گام بعدی شما</strong><p class="small muted">${pendingGate.gate_number === 1 ? 'یک ایده انتخاب کنید و تأیید کنید؛ بقیه خودکار جلو می‌رود.' : 'اگر همه‌چیز درست است، یک کلیک کافی است.'}</p></div><button class="btn primary" id="content-approve-next">✓ تأیید و ادامه</button></div></div>` : ''}${pendingGate ? gateForm(c, pendingGate) : ''}
     <div class="grid two" style="margin-top:16px"><div>${card('وضعیت و رسانه', `<div class="row" style="margin-bottom:12px">${stateBadge(c.state)}${badge(`نسخه ${faDigits(c.current_version)}`, 'info')}</div><p class="small muted">آخرین تغییر: ${formatJalali(c.updated_at)}</p>${mediaList(c)}${['CALENDAR', 'SCHEDULED'].includes(c.state) ? `<form id="schedule-form" class="stack" style="margin-top:15px"><label>زمان تأییدشده مالک (جلالی، تهران)<input name="scheduled_jalali" required dir="ltr" value="${escapeHtml(faDigits(c.scheduled_jalali || formatJalali(c.scheduled_at_utc)))}" placeholder="۱۴۰۵/۰۸/۱۳ ۲۱:۰۰"><span class="help">این زمان صریح مالک بر پیشنهاد مدل و fallback تقویم اولویت دارد. بدون Insights، مدل به‌تنهایی زمان تعیین نمی‌کند.</span></label><button class="btn primary small-btn" type="submit">ذخیره زمان مالک</button></form>` : ''}${['MEDIA_PENDING', 'PRODUCTION'].includes(c.state) ? `<div class="notice warn" style="margin-top:12px"><strong>این بسته اینجا متوقف است تا رسانه بدهید.</strong><br>ماشین بدون تصویر/ویدیو جلو نمی‌رود — این تنها جایی است که تولید خودکار متوقف می‌شود.</div><div class="card" style="margin-top:12px;padding:14px"><strong>آپلود از لپ‌تاپ خودتان</strong><p class="small muted" style="margin:6px 0">فایل را انتخاب کنید؛ مستقیم در همین برنامه ذخیره می‌شود و هنگام انتشار برای تلگرام فرستاده می‌شود. نیازی به Drive یا لینک عمومی نیست.</p><form id="media-upload-form" class="stack"><label>فایل (jpg، png، webp، mp4، mov — حداکثر ۲۰ مگابایت)<input type="file" name="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" required></label><div id="media-upload-progress" class="small muted"></div><div class="form-actions"><button class="btn primary" type="submit">آپلود و ادامه</button></div></form></div><details style="margin-top:12px"><summary class="small muted">یا لینک عمومی HTTPS بدهید (Drive، هاست خودتان)</summary><form id="media-form" class="stack" style="margin-top:15px"><label>لینک فایل‌های نهایی (هر خط یک HTTPS)<textarea name="urls" required placeholder="https://drive.google.com/...\nhttps://.../poster.jpg">${(parse(c.media_links_json, []) || []).map(mediaUrl).join('\n')}</textarea><span class="help">برای کروسل ۲ تا ۱۰ لینک JPEG؛ برای ریلز لینک MP4/MOV. فایل روی Drive/Dropbox یا هاست شما می‌ماند.</span></label><label>فراداده اختیاری JSON (برای اعتبارسنجی دقیق)<textarea name="metadata" placeholder='[{"width":1080,"height":1350,"format":"jpg"}]'></textarea></label><button class="btn primary" type="submit">ثبت لینک و ادامه به تحریریه</button></form></details>` : ''}`)}</div><div>${card('کپشن و بسته تحریریه', editorial.caption ? `<div class="inbox-text">${escapeHtml(editorial.caption)}</div><div class="row" style="margin:9px 0">${(editorial.hashtags || []).map(h => badge(h, 'info')).join('')}</div><p class="small"><strong>Alt Text:</strong> ${escapeHtml(editorial.alt_text || '—')}</p><p class="small"><strong>CTA:</strong> ${escapeHtml(editorial.cta || '—')}</p><button class="btn ghost small-btn" id="copy-caption">کپی کپشن</button>` : empty('کپشن هنوز ساخته نشده است'))}</div></div>
     <div style="margin-top:16px">${card('سناریو و راستی‌آزمایی', `<div class="tabs"><button class="tab active" data-content-tab="script">سناریو</button><button class="tab" data-content-tab="fact">راستی‌آزمایی</button><button class="tab" data-content-tab="ideation">ایده‌ها</button><button class="tab" data-content-tab="tech">بررسی فنی</button></div><div id="content-tab-script">${scriptView(c, script)}</div><div id="content-tab-fact" class="hidden">${factSummary(parse(c.fact_check_json, {}))}<pre class="json-box">${pretty(parse(c.fact_check_json, {}))}</pre></div><div id="content-tab-ideation" class="hidden"><pre class="json-box">${pretty(parse(c.ideation_json, {}))}</pre></div><div id="content-tab-tech" class="hidden"><pre class="json-box">${pretty(parse(c.tech_check_json, {}))}</pre><pre class="json-box">${pretty(parse(c.validator_report_json, {}))}</pre></div>`)}</div>
     <div style="margin-top:16px">${productionView(c)}</div>
@@ -263,6 +292,22 @@ async function contentPage(id) {
     $$('[data-route-link]').forEach(b => b.addEventListener('click', () => navigate(b.dataset.routeLink)));
     $('#copy-caption')?.addEventListener('click', () => copy(editorial.caption));
     $('#content-rerun')?.addEventListener('click', () => rerunModal(c));
+    $('#facts-repair')?.addEventListener('click', async event => {
+      event.target.disabled = true;
+      try {
+        await api(`/api/content/${encodeURIComponent(c.id)}/repair-facts`, { method: 'POST', body: {} });
+        toast('متن در حال بازنویسی است؛ چند لحظه بعد دوباره راستی‌آزمایی می‌شود', 'success');
+        setTimeout(renderRoute, 2500);
+      } catch (e) { showError(e); event.target.disabled = false; }
+    });
+    $('#facts-drop')?.addEventListener('click', async () => {
+      if (!window.confirm('این سوژه کنار گذاشته شود؟')) return;
+      try {
+        await api(`/api/content/${encodeURIComponent(c.id)}/drop`, { method: 'POST', body: { note: 'سوژه به دلیل راستی‌آزمایی ناموفق کنار گذاشته شد' } });
+        toast('سوژه کنار گذاشته شد', 'success');
+        await renderRoute();
+      } catch (e) { showError(e); }
+    });
     $('#content-approve-next')?.addEventListener('click', async event => {
       event.target.disabled = true;
       try {

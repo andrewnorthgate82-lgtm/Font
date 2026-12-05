@@ -30,6 +30,17 @@ const IG_GRAPH_HOSTS = {
   instagram: 'https://graph.instagram.com',
   facebook: 'https://graph.facebook.com'
 };
+/* The fact-checker's verdict vocabulary for a claim it will not stand behind.
+   Kept in one place because the notice, the repair and the panel must agree on
+   what "failed" means -- otherwise a repair is offered for a clean report. */
+const UNSUPPORTED_VERDICTS = ['نیازمند منبع', 'نادرست', 'گمراه‌کننده'];
+function unsupportedClaims(fact) {
+  const claims = Array.isArray(fact?.claims) ? fact.claims : [];
+  return claims.filter(claim => {
+    const verdict = String(claim?.verdict || '').trim();
+    return !verdict || UNSUPPORTED_VERDICTS.includes(verdict) || verdict === 'بدون منبع';
+  });
+}
 const STATE_LABELS = {
   IDEATION_PENDING: 'ایده‌پردازی', GATE1_PENDING: 'در انتظار تأیید ایده',
   SCRIPTING: 'سناریونویسی', FACT_CHECKING: 'راستی‌آزمایی',
@@ -45,8 +56,10 @@ const STATE_FLOW = {
   IDEATION_PENDING: ['GATE1_PENDING', 'QUOTA_EXHAUSTED', 'ERROR', 'REJECTED'],
   GATE1_PENDING: ['SCRIPTING', 'IDEATION_PENDING', 'REJECTED', 'CHANGES_REQUESTED'],
   SCRIPTING: ['FACT_CHECKING', 'QUOTA_EXHAUSTED', 'ERROR'],
-  FACT_CHECKING: ['GATE2_PENDING', 'FACTCHECK_FAIL', 'QUOTA_EXHAUSTED', 'ERROR'],
-  FACTCHECK_FAIL: ['FACT_CHECKING', 'SCRIPTING', 'IDEATION_PENDING', 'ERROR'],
+  /* SCRIPTING is reachable from FACT_CHECKING on purpose: a rewrite of the same
+     version (the owner's repair after a failed check) has to re-enter scripting. */
+  FACT_CHECKING: ['GATE2_PENDING', 'FACTCHECK_FAIL', 'QUOTA_EXHAUSTED', 'ERROR', 'SCRIPTING'],
+  FACTCHECK_FAIL: ['FACT_CHECKING', 'SCRIPTING', 'IDEATION_PENDING', 'ERROR', 'REJECTED'],
   GATE2_PENDING: ['PRODUCTION', 'SCRIPTING', 'REJECTED', 'CHANGES_REQUESTED'],
   PRODUCTION: ['MEDIA_PENDING', 'PRODUCTION', 'QUOTA_EXHAUSTED', 'ERROR'],
   MEDIA_PENDING: ['EDITORIAL', 'PRODUCTION', 'REJECTED'],
@@ -1158,7 +1171,7 @@ async function decideGate(env, db, contentId, gateNumber, decision, options = {}
   if (!content) throw new HttpError(404, 'CONTENT_NOT_FOUND', 'محتوا یافت نشد');
   const gate = await dbFirst(db, 'SELECT * FROM gate_decisions WHERE content_id=? AND gate_number=? AND version=?', [contentId, gateNumber, content.current_version]);
   if (!gate) throw new HttpError(404, 'GATE_NOT_FOUND', 'گیت برای نسخه فعلی یافت نشد');
-  if (gate.status !== 'PENDING') return { ok: true, already_decided: true, message: 'already decided', gate };
+  if (gate.status !== 'PENDING') return { ok: true, already_decided: true, message: 'این گیت قبلاً تصمیم گرفته شده است؛ تصمیم دوباره ثبت نمی‌شود', gate };
   const expected = gateState(gateNumber);
   if (content.state !== expected) throw new HttpError(409, 'ILLEGAL_TRANSITION', `گیت در وضعیت ${expected} نیست`, { state: content.state });
   const note = str(options.note || '', 5000);
@@ -1180,7 +1193,7 @@ async function decideGate(env, db, contentId, gateNumber, decision, options = {}
     [decision === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', decision, gateNumber === 1 ? json({ selected_idea_index: selectedIndex }) : null, note || null, options.actor || 'owner', isoNow(), gate.id, content.current_version]);
   if (!changes(decided)) {
     const fresh = await dbFirst(db, 'SELECT * FROM gate_decisions WHERE id=?', [gate.id]);
-    return { ok: true, already_decided: true, message: 'already decided', gate: fresh };
+    return { ok: true, already_decided: true, message: 'این گیت قبلاً تصمیم گرفته شده است؛ تصمیم دوباره ثبت نمی‌شود', gate: fresh };
   }
   await snapshotContent(db, content, `gate${gateNumber}_${decision.toLowerCase()}`, null, note);
   await audit(db, options.actor || 'owner', `gate${gateNumber}_${decision.toLowerCase()}`, 'content', contentId, { gate_id: gate.id, version: content.current_version, note: note || null }, options.ipHash || null);
@@ -1283,11 +1296,47 @@ async function processAgentJob(env, db, job, options = {}) {
     await notifyGateIfPossible(env, db, updated, gate);
   } else if (agentId === 'scriptwriter') {
     await setContentState(db, contentId, 'FACT_CHECKING', fresh.state_version, { script_json: parsed });
-    await queueAgent(db, contentId, 'fact_checker', { idempotencyKey: `fact:${contentId}:v${fresh.current_version}` });
+    /*
+     * The key includes the running scriptwriter job, not just the version.
+     * A repair rewrites at the *same* version, so a version-only key matched the
+     * fact-check of the old script, the insert was ignored as a duplicate, and
+     * the item sat in FACT_CHECKING forever with no job to run it. Keying on the
+     * job that produced the script keeps retries of one script deduped while a
+     * fresh rewrite always gets checked.
+     */
+    await queueAgent(db, contentId, 'fact_checker', { idempotencyKey: `fact:${contentId}:v${fresh.current_version}:${job.id}` });
   } else if (agentId === 'fact_checker') {
     if (String(parsed.overall || '').toLowerCase() !== 'pass') {
-      await setContentState(db, contentId, 'FACTCHECK_FAIL', fresh.state_version, { fact_check_json: parsed, owner_notes: 'راستی‌آزمایی pass نشده است؛ پیش از تولید، سناریو و منابع را اصلاح و Agent را دوباره اجرا کنید.' });
-      await sendTelegramNotice(env, db, `راستی‌آزمایی «${fresh.title}» pass نشد و تولید متوقف است. نتیجه: ${parsed.overall || 'نامشخص'}`);
+      /*
+       * A failed fact-check is the one stop where "it went wrong" is not enough:
+       * the owner did not write the text and cannot edit it. So the notice names
+       * the exact reason and carries the single repair that is honest -- rewrite
+       * strictly inside the playbook, then check again -- as a button.
+       */
+      const badClaims = unsupportedClaims(parsed)
+        .map(claim => `• ${str(claim.claim, 160)}${claim.fix_suggestion ? ` → ${str(claim.fix_suggestion, 160)}` : ''}`)
+        .slice(0, 4);
+      await setContentState(db, contentId, 'FACTCHECK_FAIL', fresh.state_version, {
+        fact_check_json: parsed,
+        owner_notes: `راستی‌آزمایی این متن را نگه داشت (${str(parsed.overall || 'نامشخص', 60)}). از دکمهٔ «🛠 متن را دوباره بنویس» در صفحهٔ محتوا استفاده کنید؛ متن فقط بر پایهٔ ستون‌های پلی‌بوک بازنویسی و دوباره راستی‌آزمایی می‌شود.`
+      });
+      await sendTelegramNotice(env, db, [
+        `⛔ راستی‌آزمایی «${str(fresh.title, 120)}» را نگه داشت؛ تولید متوقف شد.`,
+        `نتیجه: ${str(parsed.overall || 'نامشخص', 60)}`,
+        badClaims.length ? `ادعاهای ردشده:\n${badClaims.join('\n')}` : '',
+        '',
+        badClaims.length
+          ? 'چرا این اتفاق افتاد: این ادعاها منبع تأییدشده ندارند و راستی‌آزما اجازهٔ انتشار متن را نداد.'
+          : `چرا این اتفاق افتاد: پاسخ راستی‌آزما «${str(parsed.overall || 'نامشخص', 60)}» بود، پس متن منتشرنشدنی است.`,
+        'چه کار کنید: یکی از دو دکمهٔ زیر را بزنید — یا در صفحهٔ محتوا دکمهٔ «🛠 متن را دوباره بنویس» را بزنید.',
+        '',
+        'اگر باز هم رد شد، یعنی این سوژه از ستون‌های پلی‌بوک شما بیرون است؛ باید ردش کنید.'
+      ].filter(line => line !== '').join('\n'), {
+        reply_markup: { inline_keyboard: [
+          [{ text: '🛠 متن را دوباره بنویس و دوباره راستی‌آزمایی کن', callback_data: `repair:${contentId}` }],
+          [{ text: '⛔ رد کردن این سوژه', callback_data: `drop:${contentId}` }]
+        ] }
+      });
       return result;
     }
     await setContentState(db, contentId, 'GATE2_PENDING', fresh.state_version, { fact_check_json: parsed });
@@ -2515,6 +2564,77 @@ async function integrationStatus(request, env, db) {
   const origin = new URL(request.url).origin;
   return { configured, instagram: { auth_mode: settings.ig_auth_mode || 'instagram', api_version: settings.ig_api_version || IG_API_VERSION, user_id_present: Boolean(env.IG_USER_ID), token_in_secrets: Boolean(env.IG_ACCESS_TOKEN), encrypted_token_present: Boolean(token), token_expires_at: token?.expires_at || null, token_status: token?.status || (env.IG_ACCESS_TOKEN ? 'secret_present' : 'not_configured'), last_refreshed_at: token?.last_refreshed_at || null, last_error: token?.last_error || null, last_successful_pull: lastPull }, telegram: { owner_notifications: Boolean(env.TG_BOT_TOKEN && env.TG_OWNER_CHAT_ID), channel_id_present: Boolean(settings.tg_channel_id), webhook_url: `${origin}/webhooks/telegram` }, instagram_webhooks: { url: `${origin}/webhooks/instagram`, verify_token_configured: Boolean(env.IG_VERIFY_TOKEN), signature_secret_configured: Boolean(env.IG_APP_SECRET) }, rubika: { channel_id_present: Boolean(settings.rubika_channel_id), official_api: 'https://rubika.ir/botapi/methods', album: 'needs_verification_manual_fallback' }, backup: { gas_configured: Boolean(env.GAS_URL && env.GAS_KEY), last_backup: lastBackup }, r2: { enabled: Boolean(settings.r2_enabled), configured: Boolean(env.R2) } };
 }
+async function seedStarterTopic(db) {
+  const playbook = await dbFirst(db, 'SELECT * FROM playbook_versions WHERE is_active=1 ORDER BY version DESC LIMIT 1');
+  const pillars = parseJson(playbook?.pillars_json, []) || [];
+  const pillar = String(pillars.find(Boolean) || '').trim();
+  if (!pillar) return null;
+  const id = uid('topic');
+  const sql = 'INSERT INTO topic_candidates (id,title,why_now,pillar,source_refs_json,sensitivity,urgency,risk_flags_json,needs_info_json,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)';
+  const params = [id, `یک نکتهٔ کاربردی دربارهٔ ${pillar}`.slice(0, 300), 'پیشنهاد خودکار چون صف سوژه خالی بود؛ بر پایهٔ ستون‌های پلی‌بوک شما ساخته شد و باید تأیید شود.', pillar.slice(0, 400), '[]', 'کم', 'این‌هفته', '[]', json([{ question: 'این نکته از کدام منبع معتبر شماست؟', asked_at: isoNow() }]), 'NEW', isoNow()];
+  await db.prepare(sql).bind(...params).run();
+  return await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [id]);
+}
+
+/*
+ * "Rewrite it, then check it again."
+ *
+ * The owner cannot repair a script they never wrote, and the only honest repair
+ * is one that stays inside their own playbook: no new numbers, dates, names or
+ * quotes, and the failing claims either sourced or deleted. When the topic
+ * itself contains a banned word the repair is refused -- rewriting would only
+ * smuggle the banned subject back in.
+ */
+async function startFactRepair(env, db, contentId, ctx = null) {
+  const content = await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]);
+  if (!content) throw new HttpError(404, 'CONTENT_NOT_FOUND', 'محتوا یافت نشد');
+  /* A failed check is the normal case; being parked in FACT_CHECKING with no job
+     left to run it is the stuck variant of the same problem, and the owner must
+     not have to tell those two apart. */
+  const stuck = content.state === 'FACT_CHECKING'
+    && !(await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND status IN ('QUEUED','RUNNING','RETRY') LIMIT 1", [contentId]));
+  if (content.state !== 'FACTCHECK_FAIL' && !stuck) throw new HttpError(409, 'NOT_BLOCKED', 'این محتوا الان در وضعیت راستی‌آزمایی ناموفق نیست');
+  const playbook = await dbFirst(db, 'SELECT * FROM playbook_versions WHERE is_active=1 ORDER BY version DESC LIMIT 1');
+  const pillars = (parseJson(playbook?.pillars_json, []) || []).map(String).filter(Boolean);
+  const banned = (parseJson(playbook?.banned_words_json, []) || []).map(String).filter(Boolean);
+  const haystack = `${content.title || ''} ${content.pillar || ''}`.toLowerCase();
+  const hit = banned.find(word => haystack.includes(word.toLowerCase()));
+  if (hit) {
+    throw new HttpError(409, 'TOPIC_BANNED', `این سوژه با کلمهٔ ممنوع «${str(hit, 60)}» در پلی‌بوک شما برخورد دارد؛ به‌جای بازنویسی، سوژه را رد کنید.`);
+  }
+  const previous = parseJson(content.fact_check_json, {}) || {};
+  const rejected = unsupportedClaims(previous);
+  const feedback = [
+    'نسخهٔ قبلی این متن در راستی‌آزمایی رد شد. آن را از نو بنویس، نه اینکه همان جمله‌ها را نگه داری.',
+    `نتیجهٔ راستی‌آزمایی قبلی: ${str(previous.overall || 'نامشخص', 200)}`,
+    rejected.length ? `ادعاهای ردشده: ${rejected.map(claim => str(claim.claim, 200)).join(' | ')}` : '',
+    rejected.length ? `پیشنهاد اصلاح راستی‌آزما: ${rejected.map(claim => str(claim.fix_suggestion, 200)).filter(Boolean).join(' | ')}` : '',
+    previous.notes ? `یادداشت راستی‌آزما: ${str(previous.notes, 400)}` : '',
+    pillars.length ? `فقط از این ستون‌های تأییدشده استفاده کن: ${pillars.map(pillar => str(pillar, 120)).join(' | ')}` : '',
+    'هیچ آمار، تاریخ، نام یا نقل‌قول تازه‌ای نساز. هر ادعایی که منبع تأییدشده ندارد را حذف کن.'
+  ].filter(Boolean).join('\n');
+  await setContentState(db, contentId, 'SCRIPTING', content.state_version, { owner_notes: 'بازنویسی خودکار پس از راستی‌آزمایی ناموفق' });
+  await queueAgent(db, contentId, 'scriptwriter', {
+    idempotencyKey: `repair:${contentId}:v${content.current_version}:${Date.now()}`,
+    feedback
+  });
+  const job = await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND agent_id='scriptwriter' AND status IN ('PENDING','RUNNING') ORDER BY created_at DESC LIMIT 1", [contentId]);
+  if (job) ctx?.waitUntil?.(drainContentJobs(env, db, contentId, 2).catch(() => {}));
+  return { queued: Boolean(job), state: 'SCRIPTING', job_id: job?.id || null };
+}
+
+/* Dropping a stuck topic is a real outcome, not a failure: it records why, so
+   the same subject is not suggested again on the next run. */
+async function dropBlockedContent(db, contentId, actor, note) {
+  const content = await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]);
+  if (!content) throw new HttpError(404, 'CONTENT_NOT_FOUND', 'محتوا یافت نشد');
+  if (content.state === 'REJECTED') return { ok: true, already: true, state: 'REJECTED' };
+  await setContentState(db, contentId, 'REJECTED', content.state_version, { owner_notes: note });
+  if (content.topic_id) await dbRun(db, "UPDATE topic_candidates SET status='REJECTED' WHERE id=?", [content.topic_id]);
+  await audit(db, actor, 'content_dropped', 'content', contentId, { reason: str(note, 300) });
+  return { ok: true, state: 'REJECTED' };
+}
+
 async function handleApi(request, env, db, ctx, url) {
   const parts = routeParts(url);
   const method = request.method.toUpperCase();
@@ -2630,17 +2750,6 @@ async function handleApi(request, env, db, ctx, url) {
  * no fact and claims no source: the agents that follow decide what can actually
  * be said. Without this the one button answered "go press another button first".
  */
-async function seedStarterTopic(db) {
-  const playbook = await dbFirst(db, 'SELECT * FROM playbook_versions WHERE is_active=1 ORDER BY version DESC LIMIT 1');
-  const pillars = parseJson(playbook?.pillars_json, []) || [];
-  const pillar = String(pillars.find(Boolean) || '').trim();
-  if (!pillar) return null;
-  const id = uid('topic');
-  const sql = 'INSERT INTO topic_candidates (id,title,why_now,pillar,source_refs_json,sensitivity,urgency,risk_flags_json,needs_info_json,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)';
-  const params = [id, `یک نکتهٔ کاربردی دربارهٔ ${pillar}`.slice(0, 300), 'پیشنهاد خودکار چون صف سوژه خالی بود؛ بر پایهٔ ستون‌های پلی‌بوک شما ساخته شد و باید تأیید شود.', pillar.slice(0, 400), '[]', 'کم', 'این‌هفته', '[]', json([{ question: 'این نکته از کدام منبع معتبر شماست؟', asked_at: isoNow() }]), 'NEW', isoNow()];
-  await db.prepare(sql).bind(...params).run();
-  return await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [id]);
-}
 
   if (path === '/api/flow/start' && method === 'POST') {
     const body = await requestJson(request, 30000);
@@ -2700,6 +2809,23 @@ async function seedStarterTopic(db) {
   }
   if (parts[0] === 'api' && parts[1] === 'content' && parts[2] && parts[3] === 'autopilot' && method === 'POST') {
     const result = await autopilotContent(env, db, parts[2], { actor });
+    return jsonResponse({ ok: true, data: result });
+  }
+  /*
+   * "The fact-check failed" is a verdict the owner cannot act on by themselves:
+   * the text is blocked, and the sentence they see points at a script they never
+   * wrote. This route does the one repair that has an honest answer -- rewrite the
+   * script and check it again, staying strictly inside the playbook's pillars --
+   * and it refuses outright when the owner's own playbook forbids the topic.
+   */
+  if (parts[0] === 'api' && parts[1] === 'content' && parts[2] && parts[3] === 'repair-facts' && method === 'POST') {
+    const result = await startFactRepair(env, db, parts[2], ctx);
+    await audit(db, actor, 'facts_repair_requested', 'content', parts[2], { job_id: result.job_id }, ip);
+    return jsonResponse({ ok: true, data: result });
+  }
+  if (parts[0] === 'api' && parts[1] === 'content' && parts[2] && parts[3] === 'drop' && method === 'POST') {
+    const body = await requestJson(request, 20000).catch(() => ({}));
+    const result = await dropBlockedContent(db, parts[2], actor, str(body.note || 'مالک این سوژه را کنار گذاشت', 300));
     return jsonResponse({ ok: true, data: result });
   }
   if (parts[0] === 'api' && parts[1] === 'topics' && parts[2] && parts[3] === 'ideate' && method === 'POST') {
@@ -3174,7 +3300,30 @@ async function sendGateRequest(env, db, gateId, reason = '') {
   return { sent: true, message_id: sent?.message_id || null, gate: Number(row.gate_number) };
 }
 
-async function processTelegramUpdate(env, db, update) {
+/*
+ * The keyboard after a decision.
+ *
+ * Telegram keeps every button alive forever, so a gate message that has been
+ * answered still shows four identical-looking choices. Pressing a second one
+ * used to answer "already decided" and leave the rest armed. This turns the
+ * message into a record of what was actually chosen, with no live buttons left.
+ */
+async function replaceGateKeyboard(env, callback, note) {
+  const chatId = callback?.message?.chat?.id;
+  const messageId = callback?.message?.message_id;
+  if (!chatId || !messageId) return;
+  try {
+    await tgRequest(env, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+    if (note) {
+      const original = String(callback.message.text || '').trim();
+      await tgRequest(env, 'editMessageText', { chat_id: chatId, message_id: messageId, text: str(`${original}\n\n${note}`, 4000), disable_web_page_preview: true });
+    }
+  } catch (error) {
+    await Promise.resolve(error);
+  }
+}
+
+async function processTelegramUpdate(env, db, update, ctx = null) {
   const callback = update.callback_query;
   if (callback) {
     const chatId = String(callback.message?.chat?.id || '');
@@ -3183,6 +3332,27 @@ async function processTelegramUpdate(env, db, update) {
     const data = String(callback.data || '');
     let result = null;
     try {
+      /* The two buttons on a "fact-check stopped this" notice. Both are one tap
+         and both report the outcome in Persian, including the refusal case. */
+      if (data.startsWith('repair:') || data.startsWith('drop:')) {
+        const contentId = data.split(':')[1];
+        const isDrop = data.startsWith('drop:');
+        let text;
+        try {
+          if (isDrop) {
+            await dropBlockedContent(db, contentId, 'owner_telegram', 'مالک سوژه را از تلگرام کنار گذاشت');
+            text = '⛔ این سوژه کنار گذاشته شد. سوژهٔ بعدی را از «کانبان تولید» با دکمهٔ «▶ بساز و ببر جلو» شروع کنید.';
+          } else {
+            await startFactRepair(env, db, contentId, ctx);
+            text = '🛠 متن در حال بازنویسی است (فقط بر پایهٔ ستون‌های پلی‌بوک شما) و بعد دوباره راستی‌آزمایی می‌شود.\nاگر باز هم رد شد، یک پیام دیگر همین‌جا می‌آید و آن‌وقت دکمهٔ «⛔ رد کردن این سوژه» را بزنید.';
+          }
+        } catch (error) {
+          text = `انجام نشد: ${str(error.message, 300)}`;
+        }
+        await replaceGateKeyboard(env, callback, text);
+        await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'ثبت شد' });
+        return { ok: true };
+      }
       if (data.startsWith('gate:') || data.startsWith('idea:')) {
         const bits = data.split(':');
         const isIdea = bits[0] === 'idea';
@@ -3190,15 +3360,40 @@ async function processTelegramUpdate(env, db, update) {
         const gate = await dbFirst(db, 'SELECT * FROM gate_decisions WHERE id=?', [gateId]);
         if (!gate) throw new Error('Gate not found');
         const decision = isIdea ? 'APPROVE' : bits[2];
+        const alreadyDecided = gate.status !== 'PENDING';
         if (decision === 'REQUEST_CHANGES') {
+          if (alreadyDecided) {
+            await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'این گیت قبلاً تصمیم گرفته شده است' });
+            await replaceGateKeyboard(env, callback, '⏹ این گیت قبلاً تصمیم گرفته شده؛ دکمه‌ها بسته شدند.');
+            return { ok: true, already_decided: true };
+          }
           await dbRun(db, 'INSERT INTO tg_pending_notes (chat_id,content_id,gate_number,gate_id,expires_at,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET content_id=excluded.content_id,gate_number=excluded.gate_number,gate_id=excluded.gate_id,expires_at=excluded.expires_at,created_at=excluded.created_at', [chatId, gate.content_id, gate.gate_number, gate.id, Date.now() + 30 * MINUTE, isoNow()]);
           await tgRequest(env, 'sendMessage', { chat_id: chatId, text: 'یادداشت اصلاح را در پیام بعدی بفرستید. هیچ اقدام خارجی تا تأیید بعدی انجام نمی‌شود.' });
         } else {
           result = await decideGate(env, db, gate.content_id, gate.gate_number, decision, { selected_idea_index: isIdea ? asInt(bits[2], 0) : 0, actor: 'owner_telegram' });
-          await tgRequest(env, 'sendMessage', { chat_id: chatId, text: result.already_decided ? 'already decided — این گیت قبلاً تصمیم گرفته شده است.' : `تصمیم ثبت شد: ${decision}\nوضعیت: ${result.state || 'ثبت شد'}` });
+          const decisionLabel = { APPROVE: 'تأیید', REQUEST_CHANGES: 'درخواست اصلاح', REJECT: 'رد' }[decision] || decision;
+          if (result.already_decided) {
+            await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: 'این گیت قبلاً تصمیم گرفته شده است' });
+            await replaceGateKeyboard(env, callback, '⏹ این گیت قبلاً تصمیم گرفته شده؛ دکمه‌ها بسته شدند.');
+            return { ok: true, already_decided: true };
+          }
+          let picked = '';
+          if (isIdea && Number(gate.gate_number) === 1) {
+            const row = await dbFirst(db, 'SELECT ideation_json FROM content_items WHERE id=?', [gate.content_id]);
+            const ideation = parseJson(row?.ideation_json, {}) || {};
+            const ideas = Array.isArray(ideation.ideas) ? ideation.ideas : [];
+            const idea = ideas[asInt(bits[2], 0)];
+            if (idea) picked = `ایده انتخاب‌شده: «${str(idea.hook || '', 120)}» (${str(idea.format || '', 30)})`;
+          }
+          await replaceGateKeyboard(env, callback, `✅ ${decisionLabel} ثبت شد${picked ? `\n${picked}` : ''}\nاکنون منتظر مرحلهٔ بعد باشید یا صفحهٔ محتوا را باز کنید.`);
+          await tgRequest(env, 'sendMessage', {
+            chat_id: chatId,
+            text: picked ? `${decisionLabel} ثبت شد.\n${picked}\nدر حال ساخت مرحلهٔ بعد…` : `تصمیم ثبت شد: ${decisionLabel}\nوضعیت: ${result.state || 'ثبت شد'}`
+          });
+          ctx?.waitUntil?.(drainContentJobs(env, db, gate.content_id).catch(() => {}));
         }
       }
-      await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: result?.already_decided ? 'already decided' : 'ثبت شد' });
+      await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: result?.already_decided ? 'قبلاً تصمیم گرفته شده' : 'ثبت شد' });
     } catch (error) {
       await tgRequest(env, 'answerCallbackQuery', { callback_query_id: callback.id, text: str(error.message, 180), show_alert: true }).catch(() => {});
     }
@@ -3213,7 +3408,7 @@ async function processTelegramUpdate(env, db, update) {
   if (pending && text && !text.startsWith('/')) {
     await dbRun(db, 'DELETE FROM tg_pending_notes WHERE chat_id=?', [chatId]);
     const result = await decideGate(env, db, pending.content_id, pending.gate_number, 'REQUEST_CHANGES', { note: text, actor: 'owner_telegram' });
-    return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: result.already_decided ? 'already decided' : 'درخواست اصلاح با یادداشت ثبت شد؛ نسخه جدید در صف تولید است.' });
+    return await tgRequest(env, 'sendMessage', { chat_id: chatId, text: result.already_decided ? 'این گیت قبلاً تصمیم گرفته شده است؛ یادداشت شما ذخیره نشد.' : 'درخواست اصلاح با یادداشت ثبت شد؛ نسخه جدید در صف تولید است.' });
   }
   if (text.startsWith('/')) {
     /* /status /today /queue /inbox need the content and publish tables, so they
@@ -3469,7 +3664,7 @@ async function handleWebhook(request, env, db, ctx, url) {
     const update = await requestJson(request, 2 * 1024 * 1024);
     if (update.update_id === undefined) return jsonResponse({ ok: true, ignored: true });
     const fresh = await dedupeWebhook(db, `tg:${update.update_id}`, 'telegram', 'update', '');
-    if (fresh) ctx?.waitUntil?.(processTelegramUpdate(env, db, update).catch(async error => { await audit(db, 'system', 'telegram_webhook_processing_failed', 'webhook', String(update.update_id), { message: str(error.message, 600) }); }));
+    if (fresh) ctx?.waitUntil?.(processTelegramUpdate(env, db, update, ctx).catch(async error => { await audit(db, 'system', 'telegram_webhook_processing_failed', 'webhook', String(update.update_id), { message: str(error.message, 600) }); }));
     return jsonResponse({ ok: true, duplicate: !fresh });
   }
   return jsonResponse({ ok: false, error: 'not found' }, 404);
