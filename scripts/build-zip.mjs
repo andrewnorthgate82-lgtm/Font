@@ -35,6 +35,7 @@ const FILES = [
   'nasra-setup.bat',
   'nasra-start.bat',
   'nasra-settings.bat',
+  'nasra-go-live.bat',
 
   /* configuration template — the setup writes .env from it */
   '.env.example',
@@ -64,6 +65,7 @@ const FILES = [
 
   /* setup, start, diagnose */
   'scripts/setup.mjs',
+  'scripts/go-live.mjs',
   'scripts/start-nasra.mjs',
   'scripts/doctor.mjs',
   'scripts/test-ai.mjs',

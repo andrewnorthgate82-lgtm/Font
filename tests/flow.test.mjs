@@ -13,7 +13,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -143,7 +143,7 @@ test('the Windows launchers keep CRLF, so cmd does not execute their own text', 
    * because the ZIP served LF-only bytes. Nothing on Linux notices, so the
    * bytes themselves are asserted here.
    */
-  const launchers = ['nasra-setup.bat', 'nasra-start.bat', 'nasra-settings.bat'];
+  const launchers = ['nasra-setup.bat', 'nasra-start.bat', 'nasra-settings.bat', 'nasra-go-live.bat'];
   for (const file of launchers) {
     const bytes = fs.readFileSync(path.join(ROOT, file));
     const lf = [...bytes].filter(b => b === 0x0a).length;
@@ -205,4 +205,48 @@ test('saving a channel link stores the @username, not the link', async () => {
   const read = await call(s, '/api/settings', {}, 'GET');
   assert.equal((await read.json()).data.tg_channel_id, '@nasramarket');
   db.close();
+});
+
+test('going live is one double-click that refuses without the two essentials', async () => {
+  /*
+   * The owner's panel showed two green ticks and dead grey buttons; the gap was
+   * a single line in .env behind seven groups of wizard questions. Walking the
+   * wizard twice to change one line is not a step that gets done, so there is a
+   * one-purpose script -- and it must refuse, loudly, rather than produce a
+   * "live" machine that cannot publish.
+   */
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nasra-golive-'));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.mkdirSync(path.join(dir, 'data'));
+  fs.copyFileSync(path.join(ROOT, 'scripts/go-live.mjs'), path.join(dir, 'scripts/go-live.mjs'));
+  const envFile = path.join(dir, '.env');
+  const write = values => fs.writeFileSync(envFile, values.map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+  const run = () => {
+    const result = spawnSync(process.execPath, ['scripts/go-live.mjs'], { cwd: dir, encoding: 'utf8' });
+    return { code: result.status, out: `${result.stdout}${result.stderr}` };
+  };
+
+  /* Nothing configured: refuse, and leave .env untouched. */
+  write([['OWNER_PASSWORD', 'x'.repeat(12)], ['PUBLISH_GUARD_MODE', 'dry_run'], ['TG_BOT_TOKEN', ''], ['TELEGRAM_CHANNEL_ID', '']]);
+  const refused = run();
+  assert.equal(refused.code, 1, 'must not claim success without a token');
+  assert.match(refused.out, /توکن ربات تلگرام: تنظیم نشده/);
+  assert.match(fs.readFileSync(envFile, 'utf8'), /PUBLISH_GUARD_MODE=dry_run/);
+
+  /* Token present, channel only known from the panel (as a link): go live. */
+  write([['OWNER_PASSWORD', 'x'.repeat(12)], ['PUBLISH_GUARD_MODE', 'dry_run'], ['TG_BOT_TOKEN', '123:abc'], ['TELEGRAM_CHANNEL_ID', '']]);
+  write([['PUBLISH_GUARD_MODE', 'dry_run'], ['TG_BOT_TOKEN', '123:abc'], ['TELEGRAM_CHANNEL_ID', '']]);
+  execFileSync(process.execPath, ['-e', `
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync('data/nasra.sqlite');
+    db.exec('CREATE TABLE studio_settings (key TEXT PRIMARY KEY, value_json TEXT, updated_at TEXT)');
+    db.prepare('INSERT INTO studio_settings VALUES (?,?,?)').run('general', JSON.stringify({ tg_channel_id: 'https://t.me/nasramarket' }), new Date().toISOString());
+  `], { cwd: dir, stdio: 'ignore' });
+  const done = run();
+  assert.equal(done.code, 0, done.out);
+  const after = fs.readFileSync(envFile, 'utf8');
+  assert.match(after, /PUBLISH_GUARD_MODE=live/);
+  assert.match(after, /TELEGRAM_CHANNEL_ID=@nasramarket/, 'the panel link is normalised, not copied as a URL');
+  assert.ok(fs.readdirSync(dir).some(name => name.startsWith('.env.bak-')), 'a backup is written first');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
