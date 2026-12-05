@@ -31,7 +31,7 @@ import { ImageProvider } from './image-provider.mjs';
 import { Autopilot, normalizePolicy, policySummary } from './autopilot.mjs';
 import { readHeartbeat, writeHeartbeat, consumeTickRequest } from './telegram-control.mjs';
 import { MAX_UPLOAD_BYTES, storeUpload, readRawBody, slugFrom } from './media-upload.mjs';
-import worker from '../worker.js';
+import worker, { normalizeChannelRef } from '../worker.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const startedAt = new Date();
@@ -76,7 +76,7 @@ console.log(`[nasra] sqlite ready: ${path.relative(ROOT, config.dbFile)} (WAL, f
 function envChannelCandidates() {
   const found = [];
   for (const value of [process.env.TELEGRAM_CHANNEL_ID, process.env.TG_CHANNEL_ID]) {
-    const v = String(value || '').trim();
+    const v = normalizeChannelRef(value);
     if (v) found.push(v);
   }
   return found;
@@ -92,10 +92,10 @@ async function savedChannelCandidates() {
     for (const row of result?.results || result || []) {
       let parsed = {};
       try { parsed = JSON.parse(row.value_json || '{}') || {}; } catch { parsed = {}; }
-      for (const value of [parsed.tg_channel_id, parsed.rubika_channel_id]) {
-        const v = String(value || '').trim();
-        if (v) found.push(v);
-      }
+      const tg = normalizeChannelRef(parsed.tg_channel_id);
+      if (tg) found.push(tg);
+      const rubika = String(parsed.rubika_channel_id || '').trim();
+      if (rubika) found.push(rubika);
     }
   } catch { /* settings are optional here; fall back to .env only */ }
   return found;
