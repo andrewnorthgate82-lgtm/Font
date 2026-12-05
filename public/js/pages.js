@@ -148,10 +148,13 @@ async function pipelinePage() {
         const result = await api('/api/flow/start', { method: 'POST', body: topicId ? { topic_id: topicId } : {} });
         const data = result.data || {};
         const stop = data.stopped === 'NEEDS_MEDIA' || /آپلود|رسانه/.test(String(data.message || ''));
+        const seededNote = data.seeded_topic
+          ? `<div class="small muted" style="margin-top:6px">صف سوژه خالی بود؛ خودم این سوژه را از ستون‌های پلی‌بوک ساختم: «${escapeHtml(data.seeded_topic.title)}»</div>`
+          : '';
         if (out) {
-          out.innerHTML = data.done
+          out.innerHTML = (data.done
             ? `<span style="color:var(--ok,#2e7d32)">✓ رسید به «${escapeHtml(stateName(data.state || ''))}»</span>`
-            : `<span style="color:${stop ? '#b26a00' : 'var(--danger,#c62828)'}">⏸ ایستاد در «${escapeHtml(stateName(data.state || ''))}» — ${escapeHtml(data.message || '')}</span>`;
+            : `<span style="color:${stop ? '#b26a00' : 'var(--danger,#c62828)'}">⏸ ایستاد در «${escapeHtml(stateName(data.state || ''))}» — ${escapeHtml(data.message || '')}</span>`) + seededNote;
         }
         toast(data.done ? 'محتوا جلو رفت' : 'برای ادامه به شما نیاز است', data.done ? 'success' : 'info');
         await renderRoute();

@@ -1113,7 +1113,18 @@ async function autopilotContent(env, db, contentId, options = {}) {
       continue;
     }
     if (!gate) {
-      return { ok: true, done: true, state: content.state, steps, stopped: content.state === 'MEDIA_PENDING' ? 'NEEDS_MEDIA' : null, message: content.state === 'MEDIA_PENDING' ? (stoppedReasons.NO_MEDIA_ATTACHED) : 'مسیری برای ادامه نبود' };
+      /* `done` means "nothing left for you to do". Waiting for a photo is the
+         opposite of that, so it is reported as a stop -- otherwise the panel put a
+         green tick next to "stopped, upload a photo" and both readings were wrong. */
+      const waitingForMedia = content.state === 'MEDIA_PENDING';
+      return {
+        ok: true,
+        done: !waitingForMedia,
+        state: content.state,
+        steps,
+        stopped: waitingForMedia ? 'NEEDS_MEDIA' : null,
+        message: waitingForMedia ? stoppedReasons.NO_MEDIA_ATTACHED : 'مسیری برای ادامه نبود'
+      };
     }
     const verdict = gatePolicy({
       gateNumber: Number(gate.gate_number),
@@ -2611,6 +2622,26 @@ async function handleApi(request, env, db, ctx, url) {
    * idea), then carries it through every gate it can defend, and reports exactly
    * where it stopped if it cannot.
    */
+/*
+ * Build one plain suggestion when the topic queue is empty.
+ *
+ * It is written from the playbook's own content pillars, which the owner already
+ * wrote or accepted during setup, and marked as needing their review. It invents
+ * no fact and claims no source: the agents that follow decide what can actually
+ * be said. Without this the one button answered "go press another button first".
+ */
+async function seedStarterTopic(db) {
+  const playbook = await dbFirst(db, 'SELECT * FROM playbook_versions WHERE is_active=1 ORDER BY version DESC LIMIT 1');
+  const pillars = parseJson(playbook?.pillars_json, []) || [];
+  const pillar = String(pillars.find(Boolean) || '').trim();
+  if (!pillar) return null;
+  const id = uid('topic');
+  const sql = 'INSERT INTO topic_candidates (id,title,why_now,pillar,source_refs_json,sensitivity,urgency,risk_flags_json,needs_info_json,status,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)';
+  const params = [id, `یک نکتهٔ کاربردی دربارهٔ ${pillar}`.slice(0, 300), 'پیشنهاد خودکار چون صف سوژه خالی بود؛ بر پایهٔ ستون‌های پلی‌بوک شما ساخته شد و باید تأیید شود.', pillar.slice(0, 400), '[]', 'کم', 'این‌هفته', '[]', json([{ question: 'این نکته از کدام منبع معتبر شماست؟', asked_at: isoNow() }]), 'NEW', isoNow()];
+  await db.prepare(sql).bind(...params).run();
+  return await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [id]);
+}
+
   if (path === '/api/flow/start' && method === 'POST') {
     const body = await requestJson(request, 30000);
     /* Hands-off media: the owner's poster is offered as the first choice so a
@@ -2620,6 +2651,7 @@ async function handleApi(request, env, db, ctx, url) {
     const topicId = str(body.topic_id || '', 200).trim();
     const ideaText = str(body.idea || '', 500).trim();
     let contentId = '';
+    let seededTopic = null;
     if (topicId) {
       const topic = await dbFirst(db, 'SELECT * FROM topic_candidates WHERE id=?', [topicId]);
       if (!topic) throw new HttpError(404, 'TOPIC_NOT_FOUND', 'سوژه یافت نشد');
@@ -2635,8 +2667,24 @@ async function handleApi(request, env, db, ctx, url) {
     } else {
       /* No topic and no idea: pick the newest unused one, so the button always
          has something to work on instead of asking the owner to go find a page. */
-      const topic = await dbFirst(db, "SELECT * FROM topic_candidates WHERE content_id IS NULL AND status='NEW' ORDER BY created_at DESC LIMIT 1");
-      if (!topic) throw new HttpError(409, 'NO_TOPIC', 'سوژه‌ای در صف نیست. اول «شکار ترند» یا «سوژه‌یابی» را بزنید.');
+      let topic = await dbFirst(db, "SELECT * FROM topic_candidates WHERE content_id IS NULL AND status='NEW' ORDER BY created_at DESC LIMIT 1");
+      /*
+       * An empty queue is not an error: the owner pressed the one button that is
+       * supposed to always have something to do, and being told "go press another
+       * button first" is exactly the dead end this flow exists to remove. The
+       * suggestion comes from the playbook's own pillars, and is reported back as
+       * `seeded_topic` so the panel can say where it came from.
+       */
+      if (!topic) {
+        try {
+          topic = await seedStarterTopic(db);
+        } catch (error) {
+          console.log('[flow] seed failed:', error.message, error.stack);
+          throw error;
+        }
+        if (!topic) throw new HttpError(409, 'NO_TOPIC', 'ستون محتوایی در پلی‌بوک پیدا نشد؛ در صفحهٔ «پلی‌بوک و برند» یکی اضافه کنید.');
+        seededTopic = { id: topic.id, title: topic.title };
+      }
       const content = await createContent(db, { title: topic.title, pillar: topic.pillar, topic_id: topic.id, source_refs: parseJson(topic.source_refs_json, []) });
       await dbRun(db, "UPDATE topic_candidates SET status='IN_PIPELINE',content_id=? WHERE id=?", [content.id, topic.id]);
       contentId = content.id;
@@ -2647,8 +2695,8 @@ async function handleApi(request, env, db, ctx, url) {
     }
     const result = await autopilotContent(env, db, contentId, { actor, requireSource: body.require_source !== false });
     void mediaAttached;
-    await audit(db, actor, 'flow_started', 'content', contentId, { topic_id: topicId || null, state: result.state, gate: result.gate || null }, ip);
-    return jsonResponse({ ok: true, data: { content_id: contentId, ...result } });
+    await audit(db, actor, 'flow_started', 'content', contentId, { topic_id: topicId || null, state: result.state, gate: result.gate || null, seeded: Boolean(seededTopic) }, ip);
+    return jsonResponse({ ok: true, data: { content_id: contentId, ...result, seeded_topic: seededTopic } });
   }
   if (parts[0] === 'api' && parts[1] === 'content' && parts[2] && parts[3] === 'autopilot' && method === 'POST') {
     const result = await autopilotContent(env, db, parts[2], { actor });

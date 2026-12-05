@@ -67,6 +67,36 @@ test('one request carries a package to the first honest stop', async () => {
   db.close();
 });
 
+test('the one button works even when no topic has been queued yet', async () => {
+  /*
+   * The owner pressed «بساز و ببر جلو» on an empty queue and was told
+   * "سوژه‌ای در صف نیست، اول «شکار ترند» را بزنید" -- a dead end in the one flow
+   * that exists to remove dead ends. The suggestion now comes from the playbook's
+   * own pillars and is reported back, so the panel can say where it came from.
+   */
+  const db = freshDb();
+  const env = brainEnv(db);
+  const s = await signedIn(env);
+
+  const started = await call(s, '/api/flow/start', {});
+  assert.equal(started.status, 200, 'an empty queue is not an error');
+  const data = (await started.json()).data;
+  assert.ok(data.content_id, 'a content item was created from the seeded suggestion');
+  assert.equal(data.done, false, 'the run did not finish, whatever stopped it');
+  /* With the stub brain the agents cannot produce a package, so the honest stop is
+     "no media yet"; the point here is that the seeded topic got it that far. */
+  assert.ok(data.stopped || data.message, 'a stop always says something');
+  assert.ok(data.seeded_topic && data.seeded_topic.title, 'and the panel is told the topic was generated');
+  assert.match(String(data.seeded_topic.title), /[\u0600-\u06FF]/);
+
+  /* The generated topic is recorded like any other: reviewable, with a question
+     asking the owner for the source. */
+  const row = await db.prepare("SELECT status, needs_info_json FROM topic_candidates WHERE id=?").bind(data.seeded_topic.id).first();
+  assert.equal(row.status, 'IN_PIPELINE', 'the suggestion was consumed by this run, as a used topic would be');
+  assert.match(String(row.needs_info_json), /منبع/);
+  db.close();
+});
+
 test('gate 3 is never bypassed by publish-now', async () => {
   const db = freshDb();
   const env = brainEnv(db);
