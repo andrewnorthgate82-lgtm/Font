@@ -97,6 +97,8 @@ export function policySummary(policy) {
  * This is the safety core and is deliberately a pure function so the acceptance
  * tests can pin it down without a database.
  */
+import { externalClaimScan, factVerdict } from './fact-policy.mjs';
+
 export function gatePolicy({ gateNumber = 0, content = {}, policy = {}, factCheck = null, validator = null, production = null } = {}) {
   const normalized = normalizePolicy(policy);
   const block = reason => ({ allow: false, reason, action: 'to_owner' });
@@ -131,13 +133,16 @@ export function gatePolicy({ gateNumber = 0, content = {}, policy = {}, factChec
   if (gateNumber === 2) {
     let fact = factCheck;
     try { fact = fact || JSON.parse(content.fact_check_json || 'null'); } catch { fact = null; }
-    if (!fact) return block('FACT_CHECK_MISSING');
-    if (String(fact.overall || '').toLowerCase() !== 'pass') return block(`FACT_OVERALL_${String(fact.overall || 'unknown').toUpperCase()}`);
-    const claims = Array.isArray(fact.claims) ? fact.claims : [];
-    const unsupported = claims.filter(c => ['نیازمند منبع', 'نادرست', 'گمراه‌کننده'].includes(String(c?.verdict || '')));
-    if (unsupported.length) return block('CLAIMS_UNSUPPORTED');
-    const flags = [].concat(fact.risk_flags || [], fact.needs_info || []).filter(Boolean);
-    if (flags.length) return block('FACT_FLAGS_PRESENT');
+    if (!fact) {
+      /* No report is not a failure of the content: it means the text was never
+         checked. A teaching script with no external claim needs no check at all,
+         so it is allowed here and the worker records a structural pass. */
+      const script = (() => { try { return JSON.parse(content.script_json || 'null'); } catch { return null; } })();
+      if (script && externalClaimScan(script).needed === false) return { allow: true, reason: 'NO_EXTERNAL_CLAIM', action: 'approve' };
+      return block('FACT_CHECK_MISSING');
+    }
+    const verdict = factVerdict(fact);
+    if (!verdict.ok) return block(verdict.reason);
     return { allow: true, reason: 'CLEAN_FACT_CHECK', action: 'approve' };
   }
 
@@ -155,18 +160,25 @@ export function gatePolicy({ gateNumber = 0, content = {}, policy = {}, factChec
     if (!Array.isArray(media) || !media.length) return block('NO_MEDIA_ATTACHED');
     if (normalized.require_source) {
       /* Gate 3 re-checks the fact pass, because a package can reach here through
-       * a rerun that changed the script after gate 2 was approved. Zero claims
-       * means fact_checker had no sources at all: not a pass we can trust. */
+         a rerun that changed the script after gate 2 was approved. */
       let fact = factCheck;
       try { fact = fact || JSON.parse(content.fact_check_json || 'null'); } catch { fact = null; }
-      if (!fact) return block('FACT_CHECK_MISSING');
-      const overall = String(fact.overall || '').toLowerCase();
-      if (overall !== 'pass') return block(`FACT_OVERALL_${overall.toUpperCase() || 'UNKNOWN'}`);
-      const claims = Array.isArray(fact.claims) ? fact.claims : [];
-      if (!claims.length) return block('NO_SOURCED_CLAIMS');
-      if (claims.some(c => ['نیازمند منبع', 'نادرست', 'گمراه‌کننده'].includes(String(c?.verdict || '')))) return block('CLAIMS_UNSUPPORTED');
-      const factFlags = [].concat(fact.risk_flags || [], fact.needs_info || []).filter(Boolean);
-      if (factFlags.length) return block('FACT_FLAGS_PRESENT');
+      const script = (() => { try { return JSON.parse(content.script_json || 'null'); } catch { return null; } })();
+      const scan = script ? externalClaimScan(script) : { needed: true };
+      /* A structural pass (no external claim) or an untouched teaching script
+         needs no claim list: demanding one was the bug that blocked every post.
+         A text *with* external claims still has to prove them. */
+      const structuralPass = fact && String(fact.checked_by || '') === 'structural' && String(fact.overall || '').toLowerCase() === 'pass';
+      if (!fact) {
+        if (!scan.needed) return { allow: true, reason: 'NO_EXTERNAL_CLAIM', action: 'approve' };
+        return block('FACT_CHECK_MISSING');
+      }
+      const verdict = factVerdict(fact);
+      if (!verdict.ok) return block(verdict.reason);
+      if (!structuralPass && scan.needed) {
+        const claims = Array.isArray(fact.claims) ? fact.claims : [];
+        if (!claims.length) return block('NO_SOURCED_CLAIMS');
+      }
     }
     if (production && typeof production === 'object') {
       const empty = Object.values(production).every(v => !v || (typeof v === 'object' && !Object.keys(v).length));

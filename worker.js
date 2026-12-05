@@ -16,6 +16,7 @@
  */
 
 import { handleCommand, readPaused, writePaused, requestTick } from './server/telegram-control.mjs';
+import { externalClaimScan, structuralPass, unsupportedClaims } from './server/fact-policy.mjs';
 
 const APP_VERSION = '1.0.0';
 const TEHRAN_OFFSET_MINUTES = 210; // Iran is UTC+03:30 year-round; no DST.
@@ -30,17 +31,8 @@ const IG_GRAPH_HOSTS = {
   instagram: 'https://graph.instagram.com',
   facebook: 'https://graph.facebook.com'
 };
-/* The fact-checker's verdict vocabulary for a claim it will not stand behind.
-   Kept in one place because the notice, the repair and the panel must agree on
-   what "failed" means -- otherwise a repair is offered for a clean report. */
-const UNSUPPORTED_VERDICTS = ['نیازمند منبع', 'نادرست', 'گمراه‌کننده'];
-function unsupportedClaims(fact) {
-  const claims = Array.isArray(fact?.claims) ? fact.claims : [];
-  return claims.filter(claim => {
-    const verdict = String(claim?.verdict || '').trim();
-    return !verdict || UNSUPPORTED_VERDICTS.includes(verdict) || verdict === 'بدون منبع';
-  });
-}
+/* The fact-checker's verdict vocabulary lives in server/fact-policy.mjs, shared
+   with the autopilot policy and the panel so "failed" means one thing. */
 const STATE_LABELS = {
   IDEATION_PENDING: 'ایده‌پردازی', GATE1_PENDING: 'در انتظار تأیید ایده',
   SCRIPTING: 'سناریونویسی', FACT_CHECKING: 'راستی‌آزمایی',
@@ -55,7 +47,9 @@ const STATE_LABELS = {
 const STATE_FLOW = {
   IDEATION_PENDING: ['GATE1_PENDING', 'QUOTA_EXHAUSTED', 'ERROR', 'REJECTED'],
   GATE1_PENDING: ['SCRIPTING', 'IDEATION_PENDING', 'REJECTED', 'CHANGES_REQUESTED'],
-  SCRIPTING: ['FACT_CHECKING', 'QUOTA_EXHAUSTED', 'ERROR'],
+  /* GATE2_PENDING directly from SCRIPTING: a script with no external claim needs
+     no fact-check, so it goes straight to the owner's gate 2 (fact-policy.mjs). */
+  SCRIPTING: ['FACT_CHECKING', 'GATE2_PENDING', 'QUOTA_EXHAUSTED', 'ERROR'],
   /* SCRIPTING is reachable from FACT_CHECKING on purpose: a rewrite of the same
      version (the owner's repair after a failed check) has to re-enter scripting. */
   FACT_CHECKING: ['GATE2_PENDING', 'FACTCHECK_FAIL', 'QUOTA_EXHAUSTED', 'ERROR', 'SCRIPTING'],
@@ -1057,7 +1051,7 @@ async function notifyGateIfPossible(env, db, content, gate) {
  * attached — an invented image is worse than an honest "please upload".
  */
 async function attachFallbackMedia(env, db, contentId) {
-  const content = await dbFirst(db, 'SELECT state,media_links_json FROM content_items WHERE id=?', [contentId]);
+  const content = await dbFirst(db, 'SELECT state,state_version,current_version,media_links_json FROM content_items WHERE id=?', [contentId]);
   if (!content) return { attached: false, reason: 'CONTENT_NOT_FOUND' };
   const existing = parseJson(content.media_links_json, []) || [];
   if (existing.length) return { attached: false, reason: 'ALREADY_HAS_MEDIA' };
@@ -1075,7 +1069,24 @@ async function attachFallbackMedia(env, db, contentId) {
   await dbRun(db, 'UPDATE content_items SET media_links_json=?,updated_at=? WHERE id=?',
     [json([{ url: ref, kind: 'image', format: String(name).split('.').pop(), source: 'brand_library' }]), isoNow(), contentId]);
   await audit(db, 'system', 'media_auto_attached', 'content', contentId, { url: ref, from_state: existingState });
-  return { attached: true, url: ref };
+  /*
+   * Attaching a file is not the same as passing the media step. The content has
+   * to move to EDITORIAL and queue the editorial agent, exactly as the panel's
+   * upload button does -- otherwise the run stops one step *after* the photo it
+   * was waiting for was already there, which is what the owner saw as "it stops
+   * for no reason".
+   */
+  let advanced = false;
+  if (existingState === 'MEDIA_PENDING') {
+    try {
+      await setContentState(db, contentId, 'EDITORIAL', content.state_version, {});
+      await queueAgent(db, contentId, 'editorial', { idempotencyKey: `editorial:${contentId}:v${content.current_version}:auto` });
+      advanced = true;
+    } catch (error) {
+      await audit(db, 'system', 'media_auto_advance_failed', 'content', contentId, { message: str(error.message, 300) });
+    }
+  }
+  return { attached: true, url: ref, advanced };
 }
 
 async function autopilotContent(env, db, contentId, options = {}) {
@@ -1295,7 +1306,26 @@ async function processAgentJob(env, db, job, options = {}) {
     const updated = await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]);
     await notifyGateIfPossible(env, db, updated, gate);
   } else if (agentId === 'scriptwriter') {
-    await setContentState(db, contentId, 'FACT_CHECKING', fresh.state_version, { script_json: parsed });
+    /*
+     * A script that makes no external claim has nothing for a fact-checker to
+     * settle. Asking a model anyway produced the one outcome it could: "I have
+     * no source for this", in Persian "نیازمند منبع", for sentences that were
+     * the channel's own teaching -- which blocked every educational post the
+     * owner ever wrote. So the scan decides first, and the model is only paid
+     * for when there is a real claim to check.
+     */
+    const scan = externalClaimScan(parsed);
+    const structural = scan.needed ? null : structuralPass(scan.reason);
+    await setContentState(db, contentId, structural ? 'GATE2_PENDING' : 'FACT_CHECKING', fresh.state_version, {
+      script_json: parsed,
+      ...(structural ? { fact_check_json: structural } : {})
+    });
+    if (structural) {
+      const gate = await newGate(db, contentId, 2, fresh.current_version);
+      const updated = await dbFirst(db, 'SELECT * FROM content_items WHERE id=?', [contentId]);
+      await notifyGateIfPossible(env, db, updated, gate);
+      return result;
+    }
     /*
      * The key includes the running scriptwriter job, not just the version.
      * A repair rewrites at the *same* version, so a version-only key matched the
@@ -2394,14 +2424,27 @@ async function processJobById(env, db, id) {
     return { failed: true, error: error.message };
   }
 }
-async function drainContentJobs(env, db, contentId, maxJobs = 1) {
-  // Process newly-created follow-up stages in the same background invocation,
-  // but cap the batch so a Workers waitUntil never becomes an unbounded loop.
+/*
+ * Run the follow-up stages of one content item.
+ *
+ * The default used to be one job, so a single press moved the item exactly one
+ * stage and the rest waited for the next scheduler tick (up to 60s each in
+ * self-hosted mode). The owner's complaint was speed, and the stages here are
+ * sequential by design -- this content item's own chain, not the global queue --
+ * so draining the chain is both faster and no less safe: the cap still exists
+ * (a runaway chain cannot spin forever), and a stage that needs a human still
+ * stops the loop because no next job is queued until a gate is decided.
+ */
+async function drainContentJobs(env, db, contentId, maxJobs = 6) {
   const results = [];
   for (let i = 0; i < maxJobs; i++) {
     const job = await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND status='QUEUED' AND run_after<=? ORDER BY priority ASC,created_at ASC LIMIT 1", [contentId, isoNow()]);
     if (!job) break;
-    results.push(await processJobById(env, db, job.id));
+    const outcome = await processJobById(env, db, job.id);
+    results.push(outcome);
+    /* A failed or retrying stage must not be followed by the next one: that would
+       build a package on top of a broken step. */
+    if (outcome?.failed || outcome?.retry || outcome?.skipped) break;
   }
   return results;
 }
@@ -2618,7 +2661,10 @@ async function startFactRepair(env, db, contentId, ctx = null) {
     idempotencyKey: `repair:${contentId}:v${content.current_version}:${Date.now()}`,
     feedback
   });
-  const job = await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND agent_id='scriptwriter' AND status IN ('PENDING','RUNNING') ORDER BY created_at DESC LIMIT 1", [contentId]);
+  /* 'QUEUED', not 'PENDING': a job waiting to run is QUEUED in this schema, so the
+     old name matched nothing and every repair waited for the next scheduler tick
+     instead of starting immediately. */
+  const job = await dbFirst(db, "SELECT id FROM jobs WHERE content_id=? AND agent_id='scriptwriter' AND status IN ('QUEUED','RETRY','RUNNING') ORDER BY created_at DESC LIMIT 1", [contentId]);
   if (job) ctx?.waitUntil?.(drainContentJobs(env, db, contentId, 2).catch(() => {}));
   return { queued: Boolean(job), state: 'SCRIPTING', job_id: job?.id || null };
 }
@@ -2798,11 +2844,20 @@ async function handleApi(request, env, db, ctx, url) {
       await dbRun(db, "UPDATE topic_candidates SET status='IN_PIPELINE',content_id=? WHERE id=?", [content.id, topic.id]);
       contentId = content.id;
     }
-    let mediaAttached = null;
-    if (autoMedia) {
-      mediaAttached = await attachFallbackMedia(env, db, contentId);
+    /* Media first (when the owner allows it), then the run; and if the run ends
+       at the media step, try the owner's poster again. A brand image that becomes
+       usable only *after* the package is built used to cost a second press of the
+       same button -- the flow stopped, the panel said "upload a photo", and the
+       photo was already sitting in his library. */
+    let mediaAttached = autoMedia ? await attachFallbackMedia(env, db, contentId) : null;
+    let result = await autopilotContent(env, db, contentId, { actor, requireSource: body.require_source !== false });
+    if (autoMedia && !mediaAttached?.attached && result?.stopped === 'NEEDS_MEDIA') {
+      const retry = await attachFallbackMedia(env, db, contentId);
+      if (retry.attached) {
+        mediaAttached = retry;
+        result = await autopilotContent(env, db, contentId, { actor, requireSource: body.require_source !== false });
+      }
     }
-    const result = await autopilotContent(env, db, contentId, { actor, requireSource: body.require_source !== false });
     void mediaAttached;
     await audit(db, actor, 'flow_started', 'content', contentId, { topic_id: topicId || null, state: result.state, gate: result.gate || null, seeded: Boolean(seededTopic) }, ip);
     return jsonResponse({ ok: true, data: { content_id: contentId, ...result, seeded_topic: seededTopic } });

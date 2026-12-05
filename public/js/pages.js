@@ -32,7 +32,15 @@ function gateForm(content, gate) {
 }
 function factSummary(fact) {
   const claims = fact?.claims || [];
-  return `<div class="notice ${fact?.overall === 'pass' ? 'ok' : fact?.overall === 'block' ? 'danger' : 'warn'}" style="margin:12px 0"><strong>نتیجه راستی‌آزمایی: ${escapeHtml(fact?.overall || 'ثبت نشده')}</strong><p>${escapeHtml(fact?.notes || '')}</p>${claims.length ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>ادعا</th><th>حکم</th><th>اعتماد</th><th>پیشنهاد اصلاح</th></tr></thead><tbody>${claims.map(c => `<tr><td>${escapeHtml(c.claim)}</td><td>${badge(c.verdict, c.verdict === 'تأییدشده' ? 'ok' : 'warn')}</td><td>${escapeHtml(c.confidence || '')}</td><td>${escapeHtml(c.fix_suggestion || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small">ادعای قابل راستی‌آزمایی ثبت نشده است.</p>'}</div>`;
+  /* A structural pass means no model was asked, because the text makes no
+     external claim. Saying "راستی‌آزمایی: pass" would imply a check happened. */
+  const structural = String(fact?.checked_by || '') === 'structural';
+  const overall = String(fact?.overall || 'ثبت نشده');
+  const tone = overall === 'pass' ? 'ok' : overall === 'block' ? 'danger' : 'warn';
+  const heading = structural
+    ? 'راستی‌آزمایی لازم نشد — این متن ادعای بیرونی ندارد'
+    : `نتیجه راستی‌آزمایی: ${overall}`;
+  return `<div class="notice ${tone}" style="margin:12px 0"><strong>${escapeHtml(heading)}</strong><p>${escapeHtml(fact?.notes || '')}</p>${structural ? '<p class="small muted">متن فقط روش و آموزش است: هیچ عدد، آمار، تاریخ، نام یا نقل‌قولی در آن نیست که نیاز به منبع داشته باشد.</p>' : ''}${claims.length ? `<div class="table-wrap"><table class="table-compact"><thead><tr><th>ادعا</th><th>دسته</th><th>حکم</th><th>پیشنهاد اصلاح</th></tr></thead><tbody>${claims.map(c => `<tr><td>${escapeHtml(c.claim)}</td><td>${escapeHtml(c.kind || '—')}</td><td>${badge(c.verdict, c.verdict === 'تأییدشده' || c.verdict === 'نظر' ? 'ok' : 'warn')}</td><td>${escapeHtml(c.fix_suggestion || '')}</td></tr>`).join('')}</tbody></table></div>` : (structural ? '' : '<p class="small">ادعای قابل راستی‌آزمایی ثبت نشده است.</p>')}</div>`;
 }
 /*
  * Why the fact-check stopped, in the owner's terms.
@@ -49,6 +57,10 @@ function factFailCard(content) {
      same vocabulary the worker uses; an empty verdict counts as unverified. */
   const unsupported = ['نیازمند منبع', 'نادرست', 'گمراه‌کننده', 'بدون منبع'];
   const failed = claims.filter(c => { const v = String(c.verdict || '').trim(); return !v || unsupported.includes(v); });
+  /* Only a real external claim can be fixed by rewriting the text. A teaching
+     sentence must never appear here as "rejected", or the card would tell the
+     owner to fix something that was never wrong. */
+  const fixable = failed.filter(c => String(c.kind || '') !== 'آموزش');
   const rows = failed.length
     ? `<div class="table-wrap" style="margin-top:10px"><table class="table-compact"><thead><tr><th>ادعا</th><th>حکم</th><th>پیشنهاد اصلاح</th></tr></thead><tbody>${failed.map(c => `<tr><td>${escapeHtml(c.claim)}</td><td>${badge(c.verdict || '—', 'warn')}</td><td>${escapeHtml(c.fix_suggestion || '—')}</td></tr>`).join('')}</tbody></table></div>`
     : '';
@@ -56,7 +68,7 @@ function factFailCard(content) {
     <p class="small" style="margin:12px 0 0">این یعنی ادعاهایی در متن هست که منبع تأییدشده ندارند. دو راه دارید — هیچ‌کدام باعث نمی‌شود چیزی بی‌منبع منتشر شود:</p>
     ${rows}
     <div class="form-actions" style="margin-top:14px">
-      <button class="btn primary" id="facts-repair">🛠 متن را دوباره بنویس (بدون ادعای بی‌منبع)</button>
+      <button class="btn primary" id="facts-repair">${fixable.length ? '🛠 متن را دوباره بنویس (بدون ادعای بی‌منبع)' : '🛠 متن را دوباره بنویس'}</button>
       <button class="btn ghost" id="facts-drop">رد کردن این سوژه</button>
     </div>
     <p class="small muted" style="margin-top:8px">«دوباره بنویس» متن را فقط بر پایهٔ ستون‌های پلی‌بوک شما بازنویسی می‌کند و بعد دوباره راستی‌آزمایی می‌شود. اگر باز هم رد شد، یعنی این سوژه از ستون‌های شما بیرون است.</p>

@@ -269,3 +269,19 @@ test('a rewrite always gets its own fact-check, and a parked item is not a dead 
   const state = await db.prepare("SELECT state FROM content_items WHERE id='c-stuck'").first();
   assert.equal(state.state, 'SCRIPTING');
 });
+
+test('the repair starts immediately, not on the next scheduler tick', async () => {
+  /*
+   * The repair queued a scriptwriter job and then looked for it under the name
+   * 'PENDING'. Jobs waiting to run are 'QUEUED', so the lookup found nothing, the
+   * job was never started, and the owner watched an idle screen for up to a
+   * minute. The status set has to match the schema.
+   */
+  const source = fs.readFileSync(path.join(ROOT, 'worker.js'), 'utf8');
+  const repair = source.slice(source.indexOf('async function startFactRepair'), source.indexOf('async function dropBlockedContent'));
+  const jobLookup = repair.slice(repair.indexOf("agent_id='scriptwriter'") - 120, repair.indexOf('if (job)'));
+  assert.doesNotMatch(jobLookup, /'PENDING'/, 'no job is ever in a PENDING status');
+  assert.match(jobLookup, /status IN \('QUEUED','RETRY','RUNNING'\)/, 'the scriptwriter job is found under its real status');
+  assert.match(repair, /status IN \('QUEUED','RETRY','RUNNING'\)/, 'the lookup uses the real job statuses');
+  assert.match(repair, /ctx\?\.waitUntil\?\.\(drainContentJobs/, 'and the job is started right away');
+});

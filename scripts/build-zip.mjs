@@ -53,6 +53,9 @@ const FILES = [
   'server/telegram-poller.mjs',
   'server/telegram-control.mjs',
   'server/autopilot.mjs',
+  /* imported by worker.js and by server/autopilot.mjs: the rule that decides what
+     needs a source. Missing it means no agent job can run at all. */
+  'server/fact-policy.mjs',
   'server/media-store.mjs',
   'server/image-provider.mjs',
   'server/png-to-jpeg.mjs',

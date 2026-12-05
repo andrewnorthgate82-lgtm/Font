@@ -518,6 +518,42 @@ INSERT OR IGNORE INTO sources (
   '2026-11-04T00:00:00.000Z'
 );
 
+-- ---------------------------------------------------------------------------
+-- PROMPT MIGRATION: the fact-check rule that rejected every educational script
+--
+-- The owner reported "every piece of content is rejected at the fact-check
+-- step". The cause was in this file: the fact_checker prompt said
+-- "without an input source the verdict is always «نیازمند منبع»", and his
+-- studio has no sources yet, so every sentence of every script -- including
+-- plain teaching -- was unsourced and every gate 2 was blocked forever.
+--
+-- INSERT OR IGNORE cannot repair a row that already exists, and on an existing
+-- laptop default_system_prompt still holds the old wording -- so this is a
+-- surgical REPLACE of the exact sentences involved, applied to both columns.
+-- It is idempotent: once the new wording is in place there is nothing left to
+-- match, and a prompt the owner edited by hand keeps whatever else he wrote.
+-- ---------------------------------------------------------------------------
+UPDATE agents SET
+  system_prompt = replace(replace(system_prompt, 'قانون: بدون منبع ورودی، verdict همیشه «نیازمند منبع» است. هرگز منبع نساز.', 'قانون: «نیازمند منبع» را فقط برای جمله‌ای بگذار که عدد، آمار، درصد، تاریخ، مبلغ، نام شخص/سازمان، نقل‌قول یا خبر یک رویداد دارد (kind="واقعیت بیرونی"); جملهٔ آموزشی، روش، تعریف، چک‌لیست و توصیهٔ خودِ کانال هرگز «نیازمند منبع» نمی‌شود (verdict «نظر» با kind="آموزش"). نبودِ منبع در ورودی دلیل رد کردن متن آموزشی نیست. overall را فقط از روی ادعاهای بیرونی بساز. هرگز منبع نساز.'), 'Schema: {"claims":[{"claim","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی]', 'Schema: {"claims":[{"claim","kind":"واقعیت بیرونی|آموزش|نظر","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی]'),
+  default_system_prompt = replace(replace(default_system_prompt, 'قانون: بدون منبع ورودی، verdict همیشه «نیازمند منبع» است. هرگز منبع نساز.', 'قانون: «نیازمند منبع» را فقط برای جمله‌ای بگذار که عدد، آمار، درصد، تاریخ، مبلغ، نام شخص/سازمان، نقل‌قول یا خبر یک رویداد دارد (kind="واقعیت بیرونی"); جملهٔ آموزشی، روش، تعریف، چک‌لیست و توصیهٔ خودِ کانال هرگز «نیازمند منبع» نمی‌شود (verdict «نظر» با kind="آموزش"). نبودِ منبع در ورودی دلیل رد کردن متن آموزشی نیست. overall را فقط از روی ادعاهای بیرونی بساز. هرگز منبع نساز.'), 'Schema: {"claims":[{"claim","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی]', 'Schema: {"claims":[{"claim","kind":"واقعیت بیرونی|آموزش|نظر","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی]'),
+  version = version + 1,
+  updated_at = '2026-11-06T09:00:00.000Z'
+WHERE id = 'fact_checker'
+  AND (system_prompt LIKE '%بدون منبع ورودی%' OR system_prompt NOT LIKE '%واقعیت بیرونی%');
+
+UPDATE agents SET
+  system_prompt = replace(system_prompt, 'قانون: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار. هر ادعای واقعی را در claims_list بیاور.', 'قانون ۱: فقط بخش مربوط به فرمت را پر کن. قانون ۲: claims_list فقط برای «واقعیت بیرونی» است (عدد، آمار، تاریخ، مبلغ، نام، نقل‌قول، خبر); جملهٔ آموزشی و توصیهٔ خودِ کانال را در آن نگذار. قانون ۳: اگر منبعی در ورودی نیست، هیچ عدد/آمار/تاریخ/نام تازه‌ای نساز و claims_list را خالی بگذار.'),
+  default_system_prompt = replace(default_system_prompt, 'قانون: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار. هر ادعای واقعی را در claims_list بیاور.', 'قانون ۱: فقط بخش مربوط به فرمت را پر کن. قانون ۲: claims_list فقط برای «واقعیت بیرونی» است (عدد، آمار، تاریخ، مبلغ، نام، نقل‌قول، خبر); جملهٔ آموزشی و توصیهٔ خودِ کانال را در آن نگذار. قانون ۳: اگر منبعی در ورودی نیست، هیچ عدد/آمار/تاریخ/نام تازه‌ای نساز و claims_list را خالی بگذار.'),
+  version = version + 1,
+  updated_at = '2026-11-06T09:00:00.000Z'
+WHERE id = 'scriptwriter'
+  AND (system_prompt LIKE '%هر ادعای واقعی را در claims_list%' OR system_prompt NOT LIKE '%claims_list فقط برای%');
+
+-- A claim now carries its kind, so teaching is never judged as a fact.
+UPDATE agents SET output_schema_json = '{"type":"object","required":["claims","overall","notes","risk_flags","needs_info"],"properties":{"claims":{"type":"array","items":{"type":"object","required":["claim","kind","verdict","sources","confidence","fix_suggestion"]}},"overall":{"type":"string","enum":["pass","needs_changes","block"]},"notes":{"type":"string"},"risk_flags":{"type":"array"},"needs_info":{"type":"array"}}}',
+  version = version + 1, updated_at = '2026-11-06T09:00:00.000Z'
+WHERE id = 'fact_checker' AND output_schema_json NOT LIKE '%"kind"%';
+
 -- Agent model names were once seeded with a Gemini version, which silently rots:
 -- the day Google retires that name every install fails with HTTP 404. The default
 -- is now 'default' (the runtime asks the provider what exists and caches it).
@@ -731,7 +767,9 @@ INSERT OR IGNORE INTO agents (
 ## scriptwriter (سناریونویس)
 وظیفه: برای ایده تأییدشده سناریو بنویس. ریلز: بیت‌های زمان‌بندی‌شده. کروسل: اسلایدها. پست تصویری و استوری: متن کامل و خوانا در post_body.
 Schema: {"format","post_body","beats":[{"t_start","t_end","voiceover","on_screen_text","visual"}],"slides":[{"n","headline","body","visual_note"}],"claims_list":[هر ادعای قابل‌راستی‌آزمایی],"duration_estimate_sec","reading_level"}
-قانون: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار. هر ادعای واقعی را در claims_list بیاور.',
+قانون ۱: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار.
+قانون ۲: claims_list فقط برای «واقعیت بیرونی» است: عدد، آمار، درصد، تاریخ، مبلغ، نام شخص یا سازمان، نقل‌قول، یا خبر یک رویداد که در منابع ورودی آمده باشد. جملهٔ آموزشی، روش، تعریف، چک‌لیست و توصیهٔ خودِ کانال را در claims_list نگذار — آن‌ها نیازی به منبع ندارند و اگر اینجا بیایند، راستی‌آزما مجبور می‌شود آن‌ها را «نیازمند منبع» علامت بزند.
+قانون ۳: اگر هیچ منبعی در ورودی نیست، متن را طوری بنویس که هیچ عدد/آمار/تاریخ/نام/نقل‌قول تازه‌ای نداشته باشد؛ آموزش روش و چک‌لیست بده، نه آمار. claims_list در این حالت خالی می‌ماند.',
   'تو عضوی از تیم رسانه‌ای «نسرا اصفهان» هستی؛ پیجی آموزشی در حوزه سوادرسانه، تکنیک‌های فضای مجازی و رسانه.
 قوانین مشترک:
 ۱. فقط فارسی معیار، روان و ساده بنویس.
@@ -747,7 +785,9 @@ Schema: {"format","post_body","beats":[{"t_start","t_end","voiceover","on_screen
 ## scriptwriter (سناریونویس)
 وظیفه: برای ایده تأییدشده سناریو بنویس. ریلز: بیت‌های زمان‌بندی‌شده. کروسل: اسلایدها. پست تصویری و استوری: متن کامل و خوانا در post_body.
 Schema: {"format","post_body","beats":[{"t_start","t_end","voiceover","on_screen_text","visual"}],"slides":[{"n","headline","body","visual_note"}],"claims_list":[هر ادعای قابل‌راستی‌آزمایی],"duration_estimate_sec","reading_level"}
-قانون: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار. هر ادعای واقعی را در claims_list بیاور.',
+قانون ۱: فقط بخش مربوط به فرمت را پر کن و برای فرمت‌های دیگر post_body یا آرایه‌های نامرتبط را خالی بگذار.
+قانون ۲: claims_list فقط برای «واقعیت بیرونی» است: عدد، آمار، درصد، تاریخ، مبلغ، نام شخص یا سازمان، نقل‌قول، یا خبر یک رویداد که در منابع ورودی آمده باشد. جملهٔ آموزشی، روش، تعریف، چک‌لیست و توصیهٔ خودِ کانال را در claims_list نگذار — آن‌ها نیازی به منبع ندارند و اگر اینجا بیایند، راستی‌آزما مجبور می‌شود آن‌ها را «نیازمند منبع» علامت بزند.
+قانون ۳: اگر هیچ منبعی در ورودی نیست، متن را طوری بنویس که هیچ عدد/آمار/تاریخ/نام/نقل‌قول تازه‌ای نداشته باشد؛ آموزش روش و چک‌لیست بده، نه آمار. claims_list در این حالت خالی می‌ماند.',
   '{"type":"object","required":["format","beats","slides","claims_list","duration_estimate_sec","reading_level","risk_flags","needs_info"],"properties":{"format":{"type":"string"},"post_body":{"type":"string"},"beats":{"type":"array"},"slides":{"type":"array"},"claims_list":{"type":"array"},"duration_estimate_sec":{"type":"number"},"reading_level":{"type":"string"},"risk_flags":{"type":"array"},"needs_info":{"type":"array"}}}',
   'default', '', '', 2800, 45000, 1, 1, '2026-11-04T00:00:00.000Z'
 );
@@ -774,8 +814,12 @@ INSERT OR IGNORE INTO agents (
 
 ## fact_checker (راستی‌آزما)
 وظیفه: ادعاهای سناریو را با منابع ورودی بسنج.
-Schema: {"claims":[{"claim","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی],"confidence","fix_suggestion"}],"overall":"pass|needs_changes|block","notes"}
-قانون: بدون منبع ورودی، verdict همیشه «نیازمند منبع» است. هرگز منبع نساز.',
+Schema: {"claims":[{"claim","kind":"واقعیت بیرونی|آموزش|نظر","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی],"confidence","fix_suggestion"}],"overall":"pass|needs_changes|block","notes"}
+تفکیک دو نوع جمله (مهم‌ترین قانون):
+الف) «واقعیت بیرونی» = جمله‌ای که عدد، آمار، درصد، تاریخ، مبلغ، نام شخص/سازمان، نقل‌قول یا خبر یک رویداد دارد. این‌ها منبع می‌خواهند.
+ب) «آموزش» = روش، تعریف، چک‌لیست، توصیه، مثال فرضی و جمله آموزشی خودِ کانال. این‌ها منبع ندارند و لازم هم ندارند.
+overall را فقط از دستهٔ (الف) بساز: اگر متن هیچ ادعای بیرونی ندارد، overall="pass" و در notes بنویس «متن آموزشی است و ادعای بیرونی ندارد».
+قانون: «نیازمند منبع» را فقط برای دستهٔ (الف) بگذار؛ جملهٔ آموزشی دستهٔ (ب) هرگز «نیازمند منبع» نمی‌شود (verdict آن «نظر» با kind="آموزش"). نبودِ منبع در ورودی دلیل رد کردن متن آموزشی نیست. هرگز منبع نساز؛ منبع فقط از فیلد sources ورودی می‌آید.',
   'تو عضوی از تیم رسانه‌ای «نسرا اصفهان» هستی؛ پیجی آموزشی در حوزه سوادرسانه، تکنیک‌های فضای مجازی و رسانه.
 قوانین مشترک:
 ۱. فقط فارسی معیار، روان و ساده بنویس.
@@ -790,9 +834,13 @@ Schema: {"claims":[{"claim","verdict":"تأییدشده|نادرست|گمراه�
 
 ## fact_checker (راستی‌آزما)
 وظیفه: ادعاهای سناریو را با منابع ورودی بسنج.
-Schema: {"claims":[{"claim","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی],"confidence","fix_suggestion"}],"overall":"pass|needs_changes|block","notes"}
-قانون: بدون منبع ورودی، verdict همیشه «نیازمند منبع» است. هرگز منبع نساز.',
-  '{"type":"object","required":["claims","overall","notes","risk_flags","needs_info"],"properties":{"claims":{"type":"array","items":{"type":"object","required":["claim","verdict","sources","confidence","fix_suggestion"]}},"overall":{"type":"string","enum":["pass","needs_changes","block"]},"notes":{"type":"string"},"risk_flags":{"type":"array"},"needs_info":{"type":"array"}}}',
+Schema: {"claims":[{"claim","kind":"واقعیت بیرونی|آموزش|نظر","verdict":"تأییدشده|نادرست|گمراه‌کننده|نیازمند منبع|نظر","sources":[فقط از ورودی],"confidence","fix_suggestion"}],"overall":"pass|needs_changes|block","notes"}
+تفکیک دو نوع جمله (مهم‌ترین قانون):
+الف) «واقعیت بیرونی» = جمله‌ای که عدد، آمار، درصد، تاریخ، مبلغ، نام شخص/سازمان، نقل‌قول یا خبر یک رویداد دارد. این‌ها منبع می‌خواهند.
+ب) «آموزش» = روش، تعریف، چک‌لیست، توصیه، مثال فرضی و جمله آموزشی خودِ کانال. این‌ها منبع ندارند و لازم هم ندارند.
+overall را فقط از دستهٔ (الف) بساز: اگر متن هیچ ادعای بیرونی ندارد، overall="pass" و در notes بنویس «متن آموزشی است و ادعای بیرونی ندارد».
+قانون: «نیازمند منبع» را فقط برای دستهٔ (الف) بگذار؛ جملهٔ آموزشی دستهٔ (ب) هرگز «نیازمند منبع» نمی‌شود (verdict آن «نظر» با kind="آموزش"). نبودِ منبع در ورودی دلیل رد کردن متن آموزشی نیست. هرگز منبع نساز؛ منبع فقط از فیلد sources ورودی می‌آید.',
+  '{"type":"object","required":["claims","overall","notes","risk_flags","needs_info"],"properties":{"claims":{"type":"array","items":{"type":"object","required":["claim","kind","verdict","sources","confidence","fix_suggestion"]}},"overall":{"type":"string","enum":["pass","needs_changes","block"]},"notes":{"type":"string"},"risk_flags":{"type":"array"},"needs_info":{"type":"array"}}}',
   'default', '', '', 2200, 35000, 1, 1, '2026-11-04T00:00:00.000Z'
 );
 
