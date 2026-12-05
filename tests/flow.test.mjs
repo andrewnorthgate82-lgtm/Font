@@ -123,6 +123,9 @@ test('the panel offers exactly one obvious action per situation', () => {
   assert.match(pages, /data-topic-flow=/, 'each suggested topic can be run in one click');
   assert.match(pages, /id="content-approve-next"/, 'a pending gate has a single approve-and-continue');
   assert.match(pages, /machineStatusCard/, 'and the machine explains itself when nothing moved');
+  assert.match(pages, /'شیر انتشار'/, 'publishing has its own card with one switch');
+  assert.match(pages, /id="ap-arm"/, 'the switch that lets a real post out exists');
+  assert.match(pages, /id="ap-disarm"/, 'and the one that locks it again');
 
   const workerSrc = fs.readFileSync(path.join(ROOT, 'worker.js'), 'utf8');
   const flow = workerSrc.slice(workerSrc.indexOf('async function autopilotContent'), workerSrc.indexOf('async function decideGate'));
