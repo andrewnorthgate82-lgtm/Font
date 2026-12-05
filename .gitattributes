@@ -1,3 +1,9 @@
-# Windows batch files must keep CRLF or cmd misparses the labels.
-*.bat text eol=crlf
-*.cmd text eol=crlf
+# Windows batch files must keep CRLF *as stored bytes*.
+#
+# `text eol=crlf` only converts on checkout, so the blob keeps LF -- and a ZIP
+# downloaded from GitHub serves the blob untouched. cmd.exe then seeks to the
+# wrong byte offset in a file with LF-only lines and executes mid-line
+# fragments ("'ز' is not recognized...", "'لیک' is not recognized...").
+# -text stores exactly what is committed, so the download is what Windows needs.
+*.bat -text
+*.cmd -text

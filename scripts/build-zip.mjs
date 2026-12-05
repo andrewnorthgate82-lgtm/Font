@@ -147,6 +147,25 @@ if (unshipped.length) {
   for (const file of unshipped) console.error(`  ${file}`);
 }
 
+/*
+ * A .bat with LF-only lines makes cmd.exe execute fragments of its own text
+ * ("'ز' is not recognized..."). That is invisible on Linux and only shows up on
+ * the owner's machine, so it is checked here and blocks the build.
+ */
+const batchBroken = [];
+for (const file of FILES.filter(f => f.endsWith('.bat') || f.endsWith('.cmd'))) {
+  const bytes = fs.readFileSync(path.join(ROOT, file));
+  const lf = [...bytes].filter(b => b === 0x0a).length;
+  const crlf = bytes.toString('latin1').split('\r\n').length - 1;
+  if (lf !== crlf) batchBroken.push(`${file} (${lf} LF vs ${crlf} CRLF)`);
+}
+if (batchBroken.length) {
+  console.error('refusing to build: these batch files are not CRLF and would fail on Windows:');
+  for (const line of batchBroken) console.error(`  ${line}`);
+  console.error("fix: convert the file to CRLF and commit it (git stores it verbatim via *.bat -text)");
+  process.exit(1);
+}
+
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'nasra-zip-'));
 try {
   for (const file of FILES) {

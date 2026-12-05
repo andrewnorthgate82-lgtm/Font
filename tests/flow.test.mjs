@@ -13,6 +13,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,4 +133,43 @@ test('the panel offers exactly one obvious action per situation', () => {
   assert.match(flow, /gatePolicy\(/, 'the auto-advance asks the same policy the autopilot uses');
   assert.match(flow, /decideGate\(/, 'and goes through the real gate decision, not around it');
   assert.match(flow, /stoppedReasons/, 'stops are translated, not raw codes');
+});
+
+test('the Windows launchers keep CRLF, so cmd does not execute their own text', () => {
+  /*
+   * A .bat with LF-only lines is not "slightly wrong" on Windows: cmd.exe seeks
+   * to a byte offset in the file, lands mid-line and runs the fragment. The
+   * owner saw exactly that — "'ز' is not recognized", "'لیک' is not recognized" —
+   * because the ZIP served LF-only bytes. Nothing on Linux notices, so the
+   * bytes themselves are asserted here.
+   */
+  const launchers = ['nasra-setup.bat', 'nasra-start.bat', 'nasra-settings.bat'];
+  for (const file of launchers) {
+    const bytes = fs.readFileSync(path.join(ROOT, file));
+    const lf = [...bytes].filter(b => b === 0x0a).length;
+    const crlf = bytes.toString('latin1').split('\r\n').length - 1;
+    assert.ok(lf > 0, `${file} must not be empty`);
+    assert.equal(lf, crlf, `${file} has ${lf - crlf} LF-only line ending(s); Windows will misparse it`);
+    /* Every command line must be pure ASCII: non-ASCII only appears inside
+       echo/REM/title, which cmd treats as text. */
+    for (const [i, line] of bytes.toString('utf8').split('\r\n').entries()) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const keyword = trimmed.split(/\s+/)[0].toLowerCase();
+      if (['echo', 'rem', 'title', '::'].includes(keyword)) continue;
+      assert.ok(/^[\x00-\x7f]*$/.test(trimmed), `${file}:${i + 1} is a non-ASCII command: ${trimmed}`);
+    }
+  }
+});
+
+test('the packaged zip ships those exact CRLF bytes', () => {
+  /* The owner installs from the zip, not from the repository, so the zip is the
+     artifact that has to be right. Skipped when no build exists yet. */
+  const zipPath = path.join(ROOT, 'releases/nasra-laptop.zip');
+  if (!fs.existsSync(zipPath)) return;
+  const listing = execFileSync('unzip', ['-p', zipPath, 'nasra/nasra-settings.bat'], { maxBuffer: 4 * 1024 * 1024 });
+  const lf = [...listing].filter(b => b === 0x0a).length;
+  const crlf = listing.toString('latin1').split('\r\n').length - 1;
+  assert.ok(lf > 0);
+  assert.equal(lf, crlf, 'the zip contains an LF-only .bat; Windows will misparse it');
 });
