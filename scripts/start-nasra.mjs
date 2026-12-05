@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import { spawn, execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 import { readConfig, validateConfig, loadEnvFiles } from '../server/env.mjs';
@@ -56,9 +57,42 @@ if (!fs.existsSync(path.join(ROOT, '.env'))) {
   process.exit(1);
 }
 
-loadEnvFiles(ROOT, '.env');
+/*
+ * Which keys came from .env. They must NOT be forwarded to the server process:
+ * the server reads the same .env file itself, and a value that arrives through
+ * the environment looks like it was forced from outside — which made the
+ * panel's "go live" button refuse with MODE_FORCED_BY_ENV.
+ */
+const envFromFile = loadEnvFiles(ROOT, '.env');
 const config = readConfig(process.env, { rootDir: ROOT });
 const validation = validateConfig(config, process.env);
+
+/*
+ * The same fallback the server uses: a channel already configured (in .env or in
+ * the panel) is the allowlist. Without this, the panel can switch to live and the
+ * very next start refuses to boot -- a trap the owner would hit immediately.
+ */
+function savedChannel() {
+  const fromEnv = String(process.env.TELEGRAM_CHANNEL_ID || process.env.TG_CHANNEL_ID || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const dbFile = path.join(ROOT, process.env.DATA_DIR || 'data', 'nasra.sqlite');
+    if (!fs.existsSync(dbFile)) return '';
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
+    const db = new DatabaseSync(dbFile, { readOnly: true });
+    const row = db.prepare("SELECT value_json FROM studio_settings WHERE key='general'").get();
+    db.close();
+    return String((row ? JSON.parse(row.value_json) : {}).tg_channel_id || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+if (!validation.ok && config.guard.mode === 'live' && savedChannel()) {
+  validation.problems = validation.problems.filter(problem => !/PUBLISH_ALLOWLIST/.test(problem));
+  validation.ok = validation.problems.length === 0;
+}
+
 if (!validation.ok) {
   head();
   line('  سرور شروع نشد. دلیل:');
@@ -114,11 +148,16 @@ function openBrowser() {
   execFile(cmd, argv, () => {});
 }
 
+const childEnv = { ...process.env, NASRA_QUIET: '1' };
+/* Anything that came from .env is removed here so the child re-reads the file
+   and can tell "set in .env" apart from "forced by the shell". */
+for (const key of envFromFile) delete childEnv[key];
+
 const child = spawn(process.execPath, [ENTRY], {
   cwd: ROOT,
   /* NASRA_QUIET only hides the boot banner and the JSON summary; validation
      warnings and errors still reach the window. */
-  env: { ...process.env, NASRA_QUIET: '1' },
+  env: childEnv,
   stdio: ['ignore', 'pipe', 'pipe']
 });
 

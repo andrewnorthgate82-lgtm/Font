@@ -250,3 +250,18 @@ test('going live is one double-click that refuses without the two essentials', a
   assert.ok(fs.readdirSync(dir).some(name => name.startsWith('.env.bak-')), 'a backup is written first');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('the launcher does not forward .env into the environment, and its preflight accepts a saved channel', () => {
+  /*
+   * Two failures the owner actually hit, both from the launcher:
+   *  1. it loaded .env and passed those values to the server, making every
+   *     setting look "forced" and blocking the panel's go-live button;
+   *  2. after the panel switched to live, the next start refused to boot because
+   *     PUBLISH_ALLOWLIST was empty while PUBLISH_GUARD_MODE was live.
+   */
+  const source = fs.readFileSync(path.join(ROOT, 'scripts/start-nasra.mjs'), 'utf8');
+  assert.match(source, /envFromFile = loadEnvFiles/, 'the launcher records what came from .env');
+  assert.match(source, /for \(const key of envFromFile\) delete childEnv\[key\]/, 'and removes those keys from the child environment');
+  assert.match(source, /savedChannel\(\)/, 'the preflight can fall back to the channel already configured');
+  assert.match(source, /PUBLISH_ALLOWLIST/, 'and knows which problem it is allowed to clear');
+});

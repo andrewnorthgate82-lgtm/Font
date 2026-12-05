@@ -63,7 +63,25 @@ export function loadEnvFiles(rootDir, fileName = '.env') {
       loaded.push(key);
     }
   }
+  /*
+   * An in-process record of "this key came from the file", so a caller can tell
+   * a normal .env value from a value someone exported before starting. Without
+   * it a launcher that copies .env into the environment makes every setting look
+   * forced, and safety switches refuse to move even though the owner owns the
+   * file. Not an env var on purpose: it must not leak to child processes.
+   */
+  globalThis.__NASRA_ENV_FILE_KEYS__ = Object.freeze([...loaded]);
   return loaded;
+}
+
+/* Keys whose value came from .env rather than from the real environment. */
+export function envFileKeys() {
+  return globalThis.__NASRA_ENV_FILE_KEYS__ || [];
+}
+
+/* True when this key is *not* pinned by the surrounding environment. */
+export function envKeyIsFromFile(key) {
+  return envFileKeys().includes(key);
 }
 
 const bool = (value, fallback = false) => {

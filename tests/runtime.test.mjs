@@ -16,6 +16,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 import { PublishGuard, classifyPublishRequest, dryRunResponse } from '../server/publish-guard.mjs';
+import { loadEnvFiles, envFileKeys, envKeyIsFromFile } from '../server/env.mjs';
 import { openSqliteD1, splitStatements } from '../server/d1-sqlite.mjs';
 import { Scheduler } from '../server/scheduler.mjs';
 import { parseDotEnv, readConfig, validateConfig } from '../server/env.mjs';
@@ -198,6 +199,36 @@ test('a process started with dry_run forced in the environment cannot be switche
   assert.equal(result.reason, 'MODE_FORCED_BY_ENV');
   assert.equal(guard.enableLive().ok, false);
   assert.equal(guard.mode, 'dry_run', 'the environment wins');
+});
+
+test('a launcher that preloads .env into the environment does not make the switch look forced', () => {
+  /*
+   * This is the owner's machine: nasra-start.bat runs scripts/start-nasra.mjs,
+   * which loaded .env into its own environment and forwarded it to the server.
+   * The server then saw PUBLISH_GUARD_MODE=dry_run in process.env and concluded
+   * "someone forced this", so the panel's go-live button always refused. The
+   * loader now records which keys came from the file, and that record is what
+   * decides -- not the mere presence of the key.
+   */
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, '.env'), 'PUBLISH_GUARD_MODE=dry_run\nTELEGRAM_CHANNEL_ID=@nasramarket\n');
+  const saved = { ...process.env };
+  try {
+    delete process.env.PUBLISH_GUARD_MODE;
+    loadEnvFiles(dir, '.env');
+    assert.deepEqual([...envFileKeys()].sort(), ['PUBLISH_GUARD_MODE', 'TELEGRAM_CHANNEL_ID']);
+    assert.equal(envKeyIsFromFile('PUBLISH_GUARD_MODE'), true);
+
+    /* A value that was already exported is *not* from the file. */
+    process.env.PUBLISH_GUARD_MODE = 'dry_run';
+    delete globalThis.__NASRA_ENV_FILE_KEYS__;
+    loadEnvFiles(dir, '.env');
+    assert.equal(envKeyIsFromFile('PUBLISH_GUARD_MODE'), false, 'an exported value stays forced');
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    delete globalThis.__NASRA_ENV_FILE_KEYS__;
+  }
 });
 
 /* --------------------------------------------------------------- sqlite */

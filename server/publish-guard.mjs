@@ -174,7 +174,11 @@ export class PublishGuard {
   canEnableLive() {
     if (this.mode === 'live') return { ok: true, already: true };
     if (!this.modeSwitchable()) {
-      return { ok: false, reason: 'MODE_FORCED_BY_ENV', message: 'این پروسه با PUBLISH_GUARD_MODE=dry_run از محیط اجرا شده؛ باید دستی عوض شود' };
+      return {
+        ok: false,
+        reason: 'MODE_FORCED_BY_ENV',
+        message: 'حالت dry_run از بیرونِ فایل .env به برنامه تحمیل شده است. پنجرهٔ سرور را ببندید (Ctrl+C) و دوباره nasra-start.bat را اجرا کنید؛ اگر باز هم همین پیام آمد، یعنی نسخهٔ قدیمی nasra-start.bat را دارید و باید فایل تازه را جایگزین کنید.'
+      };
     }
     if (!this.hasDestinations()) {
       return { ok: false, reason: 'ALLOWLIST_EMPTY', message: 'اول شناسهٔ کانال را در صفحهٔ تنظیمات ذخیره کنید' };

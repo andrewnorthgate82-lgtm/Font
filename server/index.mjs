@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { readConfig, validateConfig, configSummary, workerEnv, loadEnvFiles } from './env.mjs';
+import { readConfig, validateConfig, configSummary, workerEnv, loadEnvFiles, envFileKeys as envKeyList } from './env.mjs';
 import { openSqliteD1 } from './d1-sqlite.mjs';
 import { PublishGuard, classifyPublishRequest, dryRunResponse, guardedFetch } from './publish-guard.mjs';
 import { Scheduler } from './scheduler.mjs';
@@ -38,11 +38,14 @@ const startedAt = new Date();
 const APP_VERSION = '1.1.0-sillydev';
 
 if (process.env.NODE_ENV === 'production' && !process.env.NODE_NO_WARNINGS) process.env.NODE_NO_WARNINGS = '1';
-/* Which values came from .env rather than the real environment: the panel is
-   allowed to rewrite the former, never the latter. */
-const envFileKeys = process.env.NASRA_ENV_FILE !== '0'
-  ? loadEnvFiles(ROOT, process.env.NASRA_ENV_FILE || '.env')
-  : [];
+/*
+ * Which values came from .env rather than the real environment: the panel is
+ * allowed to rewrite the former, never the latter. Read back from the loader
+ * record so a launcher that preloads .env into the environment cannot make
+ * every setting look forced.
+ */
+if (process.env.NASRA_ENV_FILE !== '0') loadEnvFiles(ROOT, process.env.NASRA_ENV_FILE || '.env');
+const envFileKeys = envKeyList();
 
 const config = readConfig(process.env, { rootDir: ROOT });
 const validation = validateConfig(config, process.env);
