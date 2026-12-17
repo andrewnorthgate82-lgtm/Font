@@ -21,7 +21,7 @@ function sendReportToReview_(rep, note) { // note (اختیاری): سطر اض�
   var photos = getReportMedia_(rep.report_id); // عکس، ویدیو، فایل، صوت…
   // در گروه بررسی «تاریخ درج» امروز فرض می‌شود؛ هنگام تایید دوباره محاسبه می‌شود.
   var caption = captionFromReport_(rep, todayJalaliStr_());
-  var album = tgSendAlbum_(groupId, photos, caption);
+  var thread = groupThread_('review'), album = tgSendAlbum_(groupId, photos, caption, thread); // 🗂 تاپیک بررسی گزارش‌ها
   if (!album) return false;
   var city = getCityById_(rep.city_id);
   var info = '🆕 گزارش جدید برای بررسی\nکارمند: ' + rep.employee_name +
@@ -30,7 +30,7 @@ function sendReportToReview_(rep, note) { // note (اختیاری): سطر اض�
     photos.map(function (p) { return p.file_unique_id; }), rep.report_id).forEach(function (h) {
       info += '\n⚠️ احتمال گزارش تکراری: ' + h;
     });
-  var infoMsg = tgSend_(groupId, info, reviewKb_(rep.report_id));
+  var infoMsg = tgSend_(groupId, info, reviewKb_(rep.report_id), thread);
   if (!infoMsg) return false;
   updateReport_(rep.report_id, {
     review_chat_id: groupId,
@@ -63,7 +63,7 @@ function publishReport_(rep) {
   if (failed.length) {
     var gid = getSettingNum_('review_group_id');
     if (gid) tgSend_(gid, '⚠️ گزارش ' + rep.report_id + ' در کانال اصلی منتشر شد ولی در ' + failed.map(function (t) { return '«' + t + '»'; }).join('، ') +
-      ' نه.\nبات در آن کانال ادمین نیست یا اجازه ارسال پیام ندارد (پنل /admin ← 📡 کانال‌ها).');
+      ' نه.\nبات در آن کانال ادمین نیست یا اجازه ارسال پیام ندارد (پنل /admin ← 📡 کانال‌ها).', null, groupThread_('review'));
   }
   return album;
 }

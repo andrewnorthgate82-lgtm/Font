@@ -47,9 +47,6 @@ var TEACHER_ACTS = {
   '#تبلیغ': ['تجمع', 'نماز جمعه', 'همایش', 'گفتگو صداو سیما', 'بلاگری', 'سخنرانی مجازی مناسبتی'],
   '#پژوهش': ['جزوه', 'پاورپوینت', 'طرح درس']
 };
-// بستر برگزاری کلاس مجازی (فقط دکمه) — ستون «نوع کلاس» اکسل: سامانه نسرا ← آفلاین ، بقیه ← آنلاین
-var ONLINE_PLATFORMS = ['سامانه نسرا', 'سامانه اسکای روم', 'بل میت'];
-var OFFLINE_PLATFORMS = ['سامانه نسرا'];
 var PRODUCT_PUBLISH = 'استانی'; // ستون «بستر انتشار» برگه تولیدات (همیشه)
 var MAX_VIEWS = 10000000;
 var STEP_PARENT = { teacherNew: 'teacher', year: 'date', month: 'date', day: 'date', minute: 'hour' };
@@ -64,7 +61,6 @@ function isOnlineClass_(type, sub) { return type === 'مجازی' || (type === '
 function formV_(rep) { var v = num_(cellToStr_(rep && rep.form_v)); return v >= 2 ? v : 1; }
 function isV2_(rep) { return formV_(rep) >= 2; } // کپشن جداگانه هر نوع (نسخه ۲ و ۳)
 function isV3_(rep) { return formV_(rep) >= 3; }   // فرم و اکسل تازه
-function onlineClassKind_(platform) { return OFFLINE_PLATFORMS.indexOf(String(platform || '')) !== -1 ? 'آفلاین' : 'آنلاین'; }
 // برگزار کننده توانمندسازی از روی مخاطبین: «ستاد ناحیه» / «حوزه و پایگاه» / ''
 function empowerOrgOf_(aud) {
   aud = String(aud || '');
@@ -102,19 +98,17 @@ function audienceOf_(d) {
   if (EMPOWER_AUDIENCES[t]) return EMPOWER_AUDIENCES[t].indexOf(String(d.audience || '')) !== -1 ? String(d.audience) : '';
   return ''; // کنش مدرسان
 }
-// گزینه‌های «بستر» این گزارش (فقط کلاس مجازی؛ فقط دکمه)
-function platformOptions_(d) { return isOnlineClass_(cleanType_(d && d.class_type), d && d.class_sub) ? ONLINE_PLATFORMS : []; }
 function actOptions_(d) { return TEACHER_ACTS[String(d && d.class_sub || '')] || []; }
 
 // ---------- قدم‌های فرم ----------
-// قدم‌های بعد از «نوع کلاس/برنامه» برای هر نوع (به ترتیب ستون‌های اکسل)
+// قدم‌های بعد از «نوع کلاس/برنامه» برای هر نوع (به ترتیب ستون‌های اکسل) — از نسخه ۹ بدون «مدت زمان»، «مکان» و «بستر برگزاری»
 function typeFlow_(type, sub) {
-  if (type === 'مجازی') return ['date', 'duration', 'teacher', 'subject', 'participants', 'platform', 'link'];
-  if (type === 'توانمندسازی') return ['aud', 'sub', 'date', 'hour', 'duration', 'subject', 'teacher', 'participants'].concat(sub === 'مجازی' ? ['platform', 'link'] : ['place']);
+  if (type === 'مجازی') return ['date', 'teacher', 'subject', 'participants', 'link'];
+  if (type === 'توانمندسازی') return ['aud', 'sub', 'date', 'hour', 'subject', 'teacher', 'participants'].concat(sub === 'مجازی' ? ['link'] : []);
   if (type === 'خلاقانه') return ['date', 'subject', 'sub', 'views', 'link'];
   if (type === 'تولیدات') return ['teacher', 'subject', 'sub']; // تاریخ = روز ارسال (خودکار)
   if (type === 'کنش مدرسان') return ['date', 'teacher', 'subject', 'sub', 'act'];
-  return ['date', 'hour', 'duration', 'teacher', 'subject', 'participants', 'place', 'operation']; // حضوری
+  return ['date', 'hour', 'teacher', 'subject', 'participants', 'operation']; // حضوری
 }
 // قدم‌های نسخه ۲ (تا نسخه ۷) — فقط برای کارت و ویرایش پنلِ پست‌های قدیمی
 function typeFlowV2_(type, sub) {
@@ -149,7 +143,7 @@ function stepFilled_(d, step) {
     case 'duration': return num_(d.duration_min) > 0;
     case 'participants': case 'views': return num_(d.participants) > 0;
     case 'place': return !!String(d.place || '').trim();
-    case 'platform': o = platformOptions_(d); return o.length ? o.indexOf(String(d.place || '')) !== -1 : !!String(d.place || '').trim();
+    case 'platform': return !!String(d.place || '').trim(); // فقط گزارش‌های نسخه ۲
     case 'link': return d.link !== undefined && d.link !== null; // '' یعنی «ندارد»
   }
   return true;
@@ -208,7 +202,8 @@ function retypePatch_(rep, type, sub) {
   var opts = audienceOptions_({ class_type: type });
   var p = { class_type: type, class_sub: sub || '', form_v: FORM_VERSION,
     audience: opts.indexOf(aud) !== -1 ? aud : (opts.length && opts[0] === 'عموم مردم' ? 'عموم مردم' : '') };
-  if (type === 'کنش مدرسان' || old === 'کنش مدرسان') p.place = ''; // «نوع کنش» با مکان/بستر یکی نیست
+  if (type !== old || type === 'کنش مدرسان') p.place = ''; // از نسخه ۹ ستون place فقط «نوع کنش» است و دوباره پرسیده می‌شود
+  p.duration_min = ''; // مدت از نسخه ۹ پرسیده نمی‌شود
   return p;
 }
 // لینک: آدرس اینترنتی یا t.me ؛ خروجی: {link} یا {error}
@@ -235,22 +230,22 @@ function capHead_(f) {
     capLine_('📍 ناحیه برگزار کننده', f.city_hashtag)
   ];
 }
-// قالب نسخه ۸ (form_v=3) — f: publish_jalali, city_hashtag, class_type, class_sub, operation_name, subject, instructor_name,
-//   event_year, event_month, event_day, event_time, duration_min, participants, audience, place, link
+// قالب نسخه ۸ به بعد (form_v=3) — f: publish_jalali, city_hashtag, class_type, class_sub, operation_name, subject, instructor_name,
+//   event_year, event_month, event_day, event_time, participants, audience, place (فقط نوع کنش), link
 function buildCaption_(f) {
   var t = cleanType_(f.class_type), sub = String(f.class_sub || ''), aud = String(f.audience || '');
   var date = formatJalali_(num_(f.event_year), num_(f.event_month), num_(f.event_day));
   var link = f.link ? String(f.link) : 'ندارد', L = capHead_(f);
   var teacher = capLine_('👨‍🏫 مدرس یا سخنران', f.instructor_name), subject = capLine_('📄 موضوع', f.subject);
   var people = capLine_('🚻 تعداد نفرات شرکت کننده', f.participants + ' نفر'), audLine = capLine_('👥 نوع مخاطبین', tag_(aud));
-  var when = [capLine_('📆 تاریخ برگزاری', date), capLine_('⏰ ساعت برگزاری', f.event_time)], dur = capLine_('⏳ مدت زمان برگزاری', f.duration_min + ' دقیقه');
+  var when = [capLine_('📆 تاریخ برگزاری', date), capLine_('⏰ ساعت برگزاری', f.event_time)];
   if (t === 'توانمندسازی') {
     var org = empowerOrgOf_(aud), online = sub === 'مجازی';
     L.push(capLine_('⭕️ نوع کلاس/ برنامه', '#توانمندسازی (' + (online ? 'مجازی' : 'حضوری') + ')'), capLine_('🏛 برگزار کننده', tag_(org)),
       capLine_('👥 نوع مخاطب', tag_(empowerKindOf_(aud))), capLine_('🎯 مخاطبین', aud));
-    L = L.concat(when, [dur, subject, teacher, people], online ? [capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link)] : [capLine_('🏫 بستر / مکان برگزاری', f.place)]);
+    L = L.concat(when, [subject, teacher, people], online ? [capLine_('🔗 لینک برگزاری', link)] : []);
   } else if (t === 'مجازی') {
-    L.push(capLine_('⭕️ نوع کلاس', '#مجازی'), audLine, when[0], dur, teacher, subject, people, capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link));
+    L.push(capLine_('⭕️ نوع کلاس', '#مجازی'), audLine, when[0], teacher, subject, people, capLine_('🔗 لینک برگزاری', link));
   } else if (t === 'خلاقانه') {
     L.push(capLine_('⭕️ نوع فعالیت', '#خلاقانه'), audLine, capLine_('📆 تاریخ انتشار', date), subject, capLine_('📢 بستر انتشار', sub),
       capLine_('👁 تعداد بازدید', f.participants), capLine_('🔗 لینک پست', link));
@@ -261,7 +256,7 @@ function buildCaption_(f) {
       capLine_('🎓 کنش مدرس', sub), capLine_('🔖 نوع کنش', tag_(f.place)));
   } else { // حضوری (عموم مردم یا تجمعات میادین)
     L.push(capLine_('⭕️ نوع کلاس/ برنامه', '#' + t), audLine);
-    L = L.concat(when, [dur, teacher, subject, people, capLine_('🏫 بستر / مکان برگزاری', f.place), capLine_('💢 نام عملیات', f.operation_name || 'ندارد')]);
+    L = L.concat(when, [teacher, subject, people, capLine_('💢 نام عملیات', f.operation_name || 'ندارد')]);
   }
   return L.join('\n');
 }

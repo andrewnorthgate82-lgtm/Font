@@ -119,7 +119,7 @@ function submitRegistration_(chatId, tg) {
     '\nآیدی تلگرام: ' + fresh.telegram_id;
   var kb = ikb_([[btn_('✅ تایید ثبت‌نام', 'ga:' + fresh.user_id), btn_('❌ رد ثبت‌نام', 'gd:' + fresh.user_id)]]);
   var groupId = getSettingNum_('review_group_id'), sent = null;
-  if (groupId) sent = tgSend_(groupId, text, kb);
+  if (groupId) sent = tgSend_(groupId, text, kb, groupThread_('join')); // 🗂 تاپیک درخواست‌های عضویت
   if (sent) updateUser_(fresh.user_id, tg, { reg_group_message_id: sent.message_id });
   else {
     updateUser_(fresh.user_id, tg, { reg_group_message_id: 'pm' }); // گروه تنظیم نشده: به سوپرادمین‌ها (درخواست رفته است)

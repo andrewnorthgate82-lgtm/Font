@@ -1,4 +1,4 @@
-// سناریو (نسخه ۸): پنج نوع مخاطب ← فرم کامل هر نوع ← ارسال ← تایید در گروه ← کپشن کانال ؛ ویرایش نوع/مخاطب از پیش‌نمایش ؛ اصلاحیه گزارش قدیمی ؛ ویرایش پنل ؛ اکسل
+// سناریو (نسخه ۸ + ۹ بدون مدت/مکان/بستر): پنج نوع مخاطب ← فرم کامل هر نوع ← ارسال ← تایید در گروه ← کپشن کانال ؛ ویرایش نوع/مخاطب از پیش‌نمایش ؛ اصلاحیه گزارش قدیمی ؛ ویرایش پنل ؛ اکسل
 const { makeEnv } = require('./stubs');
 const env = makeEnv(), C = env.ctx;
 C.setup(); C.installPhase4(); env.props.GAS_KEY = 'K';
@@ -29,47 +29,45 @@ cb('ag:0'); ok(/^قدم ۳ — /.test(lastText()) && kb().filter(x => x.startsWi
 cb('bk'); cb('ag:3'); ok(/^قدم ۳ — مخاطب: #تجمعات_میادین/.test(lastText()) && kb().filter(x => x.startsWith('cu:')).join('|') === 'cu:0=حضوری|cu:1=خلاقانه', 'تجمعات میادین ← حضوری / خلاقانه: ' + kb().join('|'));
 
 // ---------- حضوری (تجمعات میادین) ----------
-cb('cu:0'); ok(/^قدم ۴ از ۱۱ — /.test(lastText()) && st().state === 'form:date', 'حضوری قدم ۴ از ۱۱ = تاریخ');
-cb('dq:-1'); cb('th:18'); cb('tm:30'); cb('du:60'); cb('tn'); msg('حامد کمال'); cb('sj:0'); msg('۴۰');
-ok(/^قدم ۱۰ از ۱۱ — /.test(lastText()) && st().state === 'form:place', 'قدم ۱۰ مکان');
-msg('میدان امام\nجلوی مسجد'); ok(st().state === 'form:operation', 'قدم ۱۱ نام عملیات');
+cb('cu:0'); ok(/^قدم ۴ از ۹ — /.test(lastText()) && st().state === 'form:date', 'حضوری قدم ۴ از ۹ = تاریخ');
+cb('dq:-1'); cb('th:18'); cb('tm:30'); ok(st().state === 'form:teacher', 'بعد از ساعت ← مدرس (بدون مدت)');
+cb('tn'); msg('حامد کمال'); cb('sj:0'); msg('۴۰');
+ok(/^قدم ۹ از ۹ — /.test(lastText()) && st().state === 'form:operation', 'بعد از تعداد ← قدم ۹ نام عملیات (بدون مکان)');
 msg('بصیرت'); ok(st().state === 'form:preview', 'حضوری ← پیش‌نمایش');
 cb('ps'); let a = approveLast();
 ok(a.caption.startsWith('📅 تاریخ درج در کانال: ') && a.caption.includes('⭕️ نوع کلاس/ برنامه: #حضوری\n👥 نوع مخاطبین: #تجمعات_میادین\n📆 تاریخ برگزاری: ') &&
-  a.caption.includes('🏫 بستر / مکان برگزاری: میدان امام\nجلوی مسجد\n💢 نام عملیات: بصیرت') || a.caption.includes('🏫 بستر / مکان برگزاری:\nمیدان امام\nجلوی مسجد\n💢 نام عملیات: بصیرت'), 'کپشن حضوری:\n' + a.caption);
-ok(a.rep.form_v === '3' && a.rep.class_sub === '' && a.rep.link === '' && a.rep.audience === 'تجمعات میادین' && a.rep.operation_name === 'بصیرت', 'ردیف حضوری form_v=3، مخاطب تجمعات میادین');
+  a.caption.includes('⏰ ساعت برگزاری: 18:30\n👨‍🏫 مدرس یا سخنران: حامد کمال') && a.caption.endsWith('🚻 تعداد نفرات شرکت کننده: 40 نفر\n💢 نام عملیات: بصیرت') && !/مدت|مکان/.test(a.caption), 'کپشن حضوری:\n' + a.caption);
+ok(a.rep.form_v === '3' && a.rep.class_sub === '' && a.rep.link === '' && a.rep.audience === 'تجمعات میادین' && a.rep.operation_name === 'بصیرت' && a.rep.place === '' && a.rep.duration_min === '', 'ردیف حضوری form_v=3، مخاطب تجمعات میادین، بدون مکان و مدت');
 
 // ---------- مجازی (عموم مردم) ----------
-start(); cb('ag:0'); cb('cu:1'); ok(st().state === 'form:date' && /^قدم ۴ از ۱۰ — /.test(lastText()), 'مجازی قدم ۴ از ۱۰ تاریخ');
-cb('dq:0'); ok(st().state === 'form:duration', 'مجازی بدون ساعت ← مدت');
-cb('du:90'); cb('tn'); msg('زهرا احمدی'); cb('sj:2'); msg('120');
-ok(st().state === 'form:platform' && kb().filter(x => x.startsWith('pf:')).join('|') === 'pf:0=سامانه نسرا|pf:1=سامانه اسکای روم|pf:2=بل میت', 'سه دکمه بستر برگزاری: ' + kb().join('|'));
-n0 = env.tgCalls.length; msg('ایتا'); ok(st().state === 'form:platform' && /دکمه/.test(lastText()), 'بستر نوشتنی پذیرفته نمی‌شود');
-cb('pf:1'); ok(/لینک برگزاری/.test(lastText()) && kb().includes('lk0=ندارد'), 'قدم لینک');
+start(); cb('ag:0'); cb('cu:1'); ok(st().state === 'form:date' && /^قدم ۴ از ۸ — /.test(lastText()), 'مجازی قدم ۴ از ۸ تاریخ');
+cb('dq:0'); ok(st().state === 'form:teacher', 'مجازی بدون ساعت و مدت ← مدرس');
+cb('tn'); msg('زهرا احمدی'); cb('sj:2'); msg('120');
+ok(st().state === 'form:link' && /لینک برگزاری/.test(lastText()) && kb().includes('lk0=ندارد') && !kb().some(x => x.startsWith('pf:')), 'بعد از تعداد ← لینک (بدون بستر)');
 msg('سلام'); ok(st().state === 'form:link' && /معتبر نیست/.test(lastText()), 'لینک نامعتبر رد شد');
 msg('https://www.skyroom.online/ch/nasra/room1'); ok(st().state === 'form:preview', 'مجازی ← پیش‌نمایش');
 cb('ps'); a = approveLast();
-ok(a.caption.includes('⭕️ نوع کلاس: #مجازی\n👥 نوع مخاطبین: #عموم_مردم') && a.caption.includes('💻 بستر برگزاری: سامانه اسکای روم') && a.caption.endsWith('🔗 لینک برگزاری: https://www.skyroom.online/ch/nasra/room1') && !a.caption.includes('ساعت') && !a.caption.includes('عملیات'), 'کپشن مجازی:\n' + a.caption);
-ok(a.rep.event_time === '' && a.rep.operation_name === '' && a.rep.audience === 'عموم مردم' && a.rep.place === 'سامانه اسکای روم', 'ستون‌های مجازی');
+ok(a.caption.includes('⭕️ نوع کلاس: #مجازی\n👥 نوع مخاطبین: #عموم_مردم') && !a.caption.includes('بستر') && a.caption.endsWith('🚻 تعداد نفرات شرکت کننده: 120 نفر\n🔗 لینک برگزاری: https://www.skyroom.online/ch/nasra/room1'), 'کپشن مجازی:\n' + a.caption);
+ok(a.rep.event_time === '' && a.rep.operation_name === '' && a.rep.audience === 'عموم مردم' && a.rep.place === '', 'ستون‌های مجازی');
 
 // ---------- ستاد ناحیه ← توانمندسازی ----------
 start(); cb('ag:1'); ok(st().data.class_type === 'توانمندسازی' && st().state === 'form:aud' && kb().filter(x => x.startsWith('au:')).length === 9 && kb().includes('au:0=مسئول فضای مجازی حوزه'), 'ستاد ناحیه ← ۹ مخاطب: ' + kb().join('|'));
 cb('au:0'); ok(st().data.audience === 'مسئول فضای مجازی حوزه' && st().state === 'form:sub' && kb().filter(x => x.startsWith('sb:')).join('|') === 'sb:0=حضوری|sb:1=مجازی', 'مخاطبین ← حضوری/مجازی');
 cb('sb:1'); ok(st().state === 'form:date', 'توانمندسازی ← تاریخ');
-cb('dq:0'); cb('th:20'); cb('tm:00'); cb('du:120'); cb('sj:1'); cb('tn'); msg('حامد کمال'); msg('25');
-ok(st().state === 'form:platform' && kb().includes('pf:2=بل میت'), 'توانمندسازی مجازی ← بستر (دکمه)');
-cb('pf:0'); cb('lk0'); ok(st().state === 'form:preview', 'توانمندسازی مجازی ← پیش‌نمایش');
+cb('dq:0'); cb('th:20'); cb('tm:00'); ok(st().state === 'form:subject', 'بعد از ساعت ← موضوع (بدون مدت)');
+cb('sj:1'); cb('tn'); msg('حامد کمال'); msg('25');
+ok(st().state === 'form:link', 'توانمندسازی مجازی ← لینک (بدون بستر)');
+cb('lk0'); ok(st().state === 'form:preview', 'توانمندسازی مجازی ← پیش‌نمایش');
 const pcE = env.tgCalls.filter(c => c.p.chat_id == 700 && (c.p.caption || (c.p.media && c.p.media[0].caption))).pop();
 ok((pcE.p.caption || pcE.p.media[0].caption).includes('🏛 برگزار کننده: #ستاد_ناحیه\n👥 نوع مخاطب: #ارکان\n🎯 مخاطبین: مسئول فضای مجازی حوزه'), 'پیش‌نمایش: مسئول فضای مجازی حوزه ← #ارکان');
 // تغییر حضوری/مجازی از پیش‌نمایش: فقط بخش‌های تازه پرسیده شود (بدون نام عملیات)
 cb('pe'); ok(kb().some(x => x.startsWith('ef:target=')) && kb().some(x => x.startsWith('ef:aud=')) && kb().some(x => x.startsWith('ef:sub=')) && kb().some(x => x.startsWith('ef:link=')) && !kb().some(x => /^ef:(operation|class|audience)=/.test(x)), 'دکمه‌های ویرایش همین نوع: ' + kb().join(' '));
-cb('ef:sub'); cb('sb:0'); ok(st().state === 'form:place', 'به حضوری ← فقط مکان (ناقص)؛ نام عملیات پرسیده نمی‌شود');
-msg('پایگاه شهید فهمیده'); ok(st().state === 'form:preview', 'دوباره پیش‌نمایش');
+cb('ef:sub'); cb('sb:0'); ok(st().state === 'form:preview', 'به حضوری ← مستقیم پیش‌نمایش؛ مکان و نام عملیات پرسیده نمی‌شود');
 // برگزار کننده عوض شد ← مخاطبِ ناسازگار دوباره پرسیده می‌شود
 cb('pe'); cb('ef:target'); cb('ag:2'); ok(st().state === 'form:aud' && !st().data.audience && kb().filter(x => x.startsWith('au:')).length === 2, 'حوزه و پایگاه ← دو مخاطب: ' + kb().join('|'));
 cb('au:1'); ok(st().state === 'form:preview', 'بقیه حفظ شد ← پیش‌نمایش');
 cb('ps'); a = approveLast();
-ok(a.caption.includes('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)\n🏛 برگزار کننده: #حوزه_و_پایگاه\n👥 نوع مخاطب: #اعضا\n🎯 مخاطبین: اعضای دسته سایبری پایگاه\n') && !a.caption.includes('عملیات') && a.caption.includes('⏰ ساعت برگزاری: 20:00') && a.caption.includes('🏫 بستر / مکان برگزاری: پایگاه شهید فهمیده'), 'کپشن توانمندسازی:\n' + a.caption);
+ok(a.caption.includes('⭕️ نوع کلاس/ برنامه: #توانمندسازی (حضوری)\n🏛 برگزار کننده: #حوزه_و_پایگاه\n👥 نوع مخاطب: #اعضا\n🎯 مخاطبین: اعضای دسته سایبری پایگاه\n') && !a.caption.includes('عملیات') && a.caption.includes('⏰ ساعت برگزاری: 20:00') && a.caption.endsWith('🚻 تعداد نفرات شرکت کننده: 25 نفر') && !/مکان|لینک|مدت/.test(a.caption), 'کپشن توانمندسازی (بدون مکان و لینک):\n' + a.caption);
 ok(a.rep.class_type === 'توانمندسازی' && a.rep.class_sub === 'حضوری' && a.rep.link === '' && a.rep.operation_name === '' && a.rep.audience === 'اعضای دسته سایبری پایگاه', 'ردیف توانمندسازی');
 
 // ---------- خلاقانه (عموم مردم) ----------
@@ -103,7 +101,7 @@ ok(a.caption.includes('⭕️ نوع فعالیت: #کنش_مدرسان\n📆 ت
 ok(a.rep.place === 'طرح درس' && a.rep.audience === '' && a.rep.class_sub === '#پژوهش', 'ردیف کنش مدرسان (نوع کنش در place)');
 
 // ---------- تغییر نوع از پیش‌نمایش: مجازی ← خلاقانه ----------
-start(); cb('ag:0'); cb('cu:1'); cb('dq:0'); cb('du:30'); const te2 = kb().find(x => /=حامد کمال$/.test(x)).split('=')[0]; cb(te2); cb('sj:0'); msg('10'); cb('pf:1'); cb('lk0');
+start(); cb('ag:0'); cb('cu:1'); cb('dq:0'); const te2 = kb().find(x => /=حامد کمال$/.test(x)).split('=')[0]; cb(te2); cb('sj:0'); msg('10'); cb('lk0');
 ok(st().state === 'form:preview', 'مجازی آماده');
 cb('pe'); cb('ef:class'); cb('cu:3'); ok(st().state === 'form:date', 'نوع عوض شد ← تاریخ انتشار (پاک شده بود)، موضوع حفظ شد');
 cb('dq:0'); ok(st().state === 'form:sub', 'بستر انتشار');
@@ -120,6 +118,17 @@ cb('pe'); cb('ef:target'); cb('ag:1'); ok(st().state === 'form:aud' && st().data
 n0 = env.tgCalls.length; cb('cu:0'); ok(st().state === 'form:aud' && /فعال نیست/.test(JSON.stringify(env.tgCalls.slice(n0))), 'دکمه نوع کلاس کهنه است');
 cb('cx');
 
+// ---------- فرم نیمه‌کاره پیش از نسخه ۹ روی قدم حذف‌شده ----------
+start(); cb('ag:0'); cb('cu:1'); cb('dq:0'); cb(te2); cb('sj:0'); msg('15');
+let ss = st(); ss.state = 'form:platform'; C.saveSession_(700, 700, ss);
+n0 = env.tgCalls.length; cb('pf:1');
+ok(st().state === 'form:link' && /برداشته شد/.test(JSON.stringify(env.tgCalls.slice(n0))), 'دکمه بستر قدیمی ← ادامه فرم از لینک: ' + st().state);
+ss = st(); ss.state = 'form:duration'; C.saveSession_(700, 700, ss);
+msg('۶۰'); ok(st().state === 'form:link', 'متن در قدم مدت قدیمی ← ادامه فرم از لینک');
+cb('lk0'); ss = st(); ss.state = 'form:place'; C.saveSession_(700, 700, ss);
+msg('مسجد'); ok(st().state === 'form:preview', 'همه کامل ← پیش‌نمایش');
+cb('cx');
+
 // ---------- دکمه کهنه ----------
 let n = env.tgCalls.length; cb('ct:0'); ok(st().state !== 'form:class', 'دکمه نوع قدیمی (ct) اثری ندارد');
 n = env.tgCalls.length; cb('sb:1'); const an = env.tgCalls.slice(n).find(c => c.method === 'answerCallbackQuery');
@@ -131,8 +140,7 @@ const oldRid = C.createReport_({ submitter_telegram_id: 700, employee_name: 'ه�
   event_time: '20:00', duration_min: 60, participants: 30, audience: 'عموم', place: 'اسکای روم', link: '', form_v: '2', publish_jalali: '', published_caption: '', channel_message_ids: '[]',
   review_chat_id: '', review_album_ids: '[]', review_info_id: '', decided_by: '', decided_at: '', resubmit_count: 0 }, [{ file_id: 'old1', file_unique_id: 'uo1' }]);
 delete env.cache.rl_700; C.clearSession_(700, 700); cb('re:' + oldRid);
-ok(st().state === 'form:platform' && st().data.target === 'عموم مردم', 'گزارش قدیمی ← فقط بستر (سه گزینه تازه) پرسیده می‌شود: ' + st().state);
-cb('pf:1'); ok(st().state === 'form:preview', 'بعد پیش‌نمایش (لینک خالی قبلی = ندارد)');
+ok(st().state === 'form:preview' && st().data.target === 'عموم مردم', 'گزارش قدیمی مجازی ← همه بخش‌ها کامل ← مستقیم پیش‌نمایش: ' + st().state);
 cb('ps'); const rr = C.getReport_(oldRid); ok(rr.status === 'pending' && rr.form_v === '3' && rr.event_time === '' && rr.audience === 'عموم مردم' && +rr.resubmit_count === 1, 'اصلاحیه با قالب تازه ذخیره شد');
 const old2 = C.createReport_({ submitter_telegram_id: 700, employee_name: 'همکار', city_id: 29, instructor_id: 1, instructor_name: 'حامد کمال', status: 'rejected',
   class_type: 'توانمندسازی', class_sub: 'حضوری', operation_name: '', subject: 'قدیمی', event_jalali: '1405/08/01', event_gregorian: '2026-10-23', event_year: 1405, event_month: 8, event_day: 1,

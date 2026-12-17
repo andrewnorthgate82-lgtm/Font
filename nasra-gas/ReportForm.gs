@@ -50,7 +50,7 @@ function stepOf_(session) { return String(session.state || '').replace('form:', 
 
 
 // بخش‌هایی که به «نوع» بستگی دارند؛ با عوض شدن نوع پاک می‌شوند تا دوباره (و درست) پرسیده شوند
-// (گزینه‌های بستر، مخاطبین و نوع کنش در Caption.gs: platformOptions_ ، audienceOptions_ ، actOptions_)
+// (گزینه‌های مخاطبین و نوع کنش در Caption.gs: audienceOptions_ ، actOptions_)
 function resetTypeFields_(d) {
   ['class_sub', 'operation_name', 'event_year', 'event_month', 'event_day', 'event_time', 'hour', 'duration_min',
     'participants', 'audience', 'place', 'link', 'tmpY', 'tmpM'].forEach(function (k) { delete d[k]; });
@@ -135,17 +135,10 @@ function showStep_(chatId, tg, s, step, editId) {
   } else if (step === 'minute') {
     text = TXT.ASK_MIN;
     rows = [CFG.MINUTES.map(function (m) { return btn_(m, 'tm:' + m); })];
-  } else if (step === 'duration') {
-    text = TXT.ASK_DURATION;
-    rows = [CFG.DURATIONS_MIN.map(function (x) { return btn_(x + ' دقیقه', 'du:' + x); })];
   } else if (step === 'participants') {
     text = TXT.ASK_PARTICIPANTS; rows = [];
   } else if (step === 'views') {
     text = TXT.ASK_VIEWS; rows = [];
-  } else if (step === 'place') {
-    text = TXT.ASK_PLACE; rows = [];
-  } else if (step === 'platform') {
-    text = TXT.ASK_PLATFORM_ONLINE; rows = rowsOf_(platformOptions_(d), 'pf:', 3);
   } else if (step === 'link') {
     text = type === 'خلاقانه' ? TXT.ASK_LINK_CREATIVE : TXT.ASK_LINK_ONLINE; rows = [[btn_('ندارد', 'lk0')]];
   }
@@ -250,10 +243,21 @@ function handleFormMedia_(msg, s) {
 }
 
 // ---------- قدم‌های متنی ----------
+// فرمی که پیش از نسخه ۹ نیمه‌کاره مانده و روی قدمِ حذف‌شده (مدت/مکان/بستر) است ← ادامه از قدم بعدیِ لازم
+var RETIRED_STEPS = { duration: 1, place: 1, platform: 1 };
+function resumeRetiredStep_(chatId, tg, s) {
+  if (!RETIRED_STEPS[stepOf_(s)]) return false;
+  var nx = firstMissing_(s.data || {});
+  if (nx) showStep_(chatId, tg, s, nx, 0);
+  else { s.data.editing = false; saveSession_(chatId, tg, s); showPreview_(chatId, tg, s); }
+  return true;
+}
+
 function handleFormText_(msg, s) {
   var chatId = msg.chat.id, tg = msg.from.id, step = stepOf_(s), d = s.data;
   var u = getUserByTg_(tg), raw = String(msg.text || '').trim(), n;
   if (!isActiveEmployee_(u)) { denyEmployee_(chatId, tg); return; }
+  if (resumeRetiredStep_(chatId, tg, s)) return;
   if (step === 'operation') {
     d.operation_name = raw; saveSession_(chatId, tg, s);
     goNext_(chatId, tg, s, 'operation', 0);
@@ -278,10 +282,6 @@ function handleFormText_(msg, s) {
     if (n === null || n < 1 || n > MAX_VIEWS) { tgSend_(chatId, TXT.VIEWS_BAD); return; }
     d.participants = n; saveSession_(chatId, tg, s);
     goNext_(chatId, tg, s, 'views', 0);
-  } else if (step === 'place') {
-    if (!raw) { tgSend_(chatId, TXT.ASK_PLACE); return; }
-    d.place = raw; saveSession_(chatId, tg, s);
-    goNext_(chatId, tg, s, step, 0);
   } else if (step === 'link') {
     var lk = parseLinkInput_(raw);
     if (lk.error) { tgSend_(chatId, '⚠️ ' + lk.error, ikb_([[btn_('ندارد', 'lk0')]])); return; }
@@ -289,7 +289,7 @@ function handleFormText_(msg, s) {
     goNext_(chatId, tg, s, 'link', 0);
   } else if (step === 'photos') {
     tgSend_(chatId, 'عکس، ویدیو یا فایل را بفرستید یا روی «✅ پایان ارسال» بزنید.');
-  } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، مخاطبین، زیرشاخه، نوع کنش، مدرس، تاریخ، ساعت، مدت، بستر، پیش‌نمایش
+  } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، مخاطبین، زیرشاخه، نوع کنش، مدرس، تاریخ، ساعت، پیش‌نمایش
     tgSend_(chatId, 'لطفاً در این قدم از دکمه‌ها استفاده کنید 🙏');
   }
 }
@@ -316,7 +316,8 @@ function handleFormCb_(cb, s, data) {
   var step = stepOf_(s), parts = data.split(':'), p = parts[0], v = parts[1], d = s.data || {};
   function stale() { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); }
 
-  if (String(s.state || '').indexOf('form:') !== 0) { stale(); tgEditMarkup_(chatId, mid, { inline_keyboard: [] }); return; } // دکمه فرمِ تمام‌شده یا لغوشده ← دکمه‌ها برداشته می‌شوند
+  if (String(s.state || '').indexOf('form:') !== 0) { stale(); tgEditMarkup_(chatId, mid, { inline_keyboard: [] }); return; }
+  if (RETIRED_STEPS[step]) { tgAnswerCb_(cb.id, 'این قدم از فرم برداشته شد؛ ادامه فرم 👇'); resumeRetiredStep_(chatId, tg, s); return; } // دکمه فرمِ تمام‌شده یا لغوشده ← دکمه‌ها برداشته می‌شوند
 
   if (data === 'bk') {
     tgAnswerCb_(cb.id);
@@ -424,12 +425,6 @@ function handleFormCb_(cb, s, data) {
     d.event_time = (d.hour || '00') + ':' + v;
     saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'hour', mid); return;
   }
-  if (p === 'du') { if (step !== 'duration') { stale(); return; } d.duration_min = num_(v); saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'duration', mid); return; }
-  if (p === 'pf') {
-    var pf = pick(platformOptions_(d));
-    if (step !== 'platform' || !pf) { stale(); return; }
-    d.place = pf; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, pf); goNext_(chatId, tg, s, 'platform', mid); return;
-  }
   if (data === 'lk0') {
     if (step !== 'link') { stale(); return; }
     d.link = ''; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'link', mid); return;
@@ -482,9 +477,9 @@ function submitReport_(cb, s, u) {
     event_jalali: formatJalali_(d.event_year, d.event_month, d.event_day),
     event_gregorian: jalaliToGregStr_(d.event_year, d.event_month, d.event_day),
     event_year: d.event_year, event_month: d.event_month, event_day: d.event_day,
-    event_time: has('hour') ? d.event_time : '', duration_min: has('duration') ? d.duration_min : '',
+    event_time: has('hour') ? d.event_time : '', duration_min: '', // از نسخه ۹ مدت، مکان و بستر پرسیده نمی‌شود
     participants: has('participants') || has('views') ? d.participants : '',
-    audience: audienceOf_(d), place: has('place') || has('platform') || has('act') ? d.place : '', // کنش مدرسان: place = نوع کنش
+    audience: audienceOf_(d), place: has('act') ? d.place : '', // ستون place فقط «نوع کنش» کنش مدرسان
     link: has('link') ? d.link || '' : '', form_v: FORM_VERSION,
     publish_jalali: '', published_caption: '', channel_message_ids: '[]',
     review_chat_id: '', review_album_ids: '[]', review_info_id: '',

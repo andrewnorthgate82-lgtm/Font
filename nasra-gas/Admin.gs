@@ -609,7 +609,6 @@ function fieldOptions_(field, rep) {
   if (field === 'audience') return CFG.AUDIENCES;
   if (field === 'aud') return audienceOptions_({ class_type: rep.class_type }); // بدون «برگزار کننده» ← هر ۱۱ مخاطب توانمندسازی
   if (field === 'act') return actOptions_(rep);
-  if (field === 'platform' && isV3_(rep) && platformOptions_(rep).length) return platformOptions_(rep);
   if (field === 'duration') return CFG.DURATIONS_MIN.map(function (x) { return x + ' دقیقه'; });
   return null;
 }
@@ -648,10 +647,10 @@ function reportPatchFor_(rep, field, raw, adminTg) {
     if (field === 'audience') return { patch: { audience: v } };
     return { patch: { duration_min: v } };
   }
-  if (field === 'aud' || field === 'act' || (field === 'platform' && typeof raw === 'number')) { // گزینه‌ای (دکمه)
+  if (field === 'aud' || field === 'act') { // گزینه‌ای (دکمه)
     var ov = (fieldOptions_(field, rep) || [])[num_(raw)];
     if (ov === undefined) return { error: 'گزینه نامعتبر است.' };
-    return { patch: field === 'aud' ? { audience: ov } : { place: ov } }; // نوع کنش و بستر در ستون place
+    return { patch: field === 'aud' ? { audience: ov } : { place: ov } }; // نوع کنش در ستون place
   }
   if (field === 'sub') {
     var so = CLASS_SUBS[String(rep.class_type || '')] || [], sv = so[num_(raw)];

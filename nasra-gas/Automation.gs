@@ -157,7 +157,7 @@ function sideCounts_(reports, posByTg, jy, jm, cityId) {
 
 // ---------- خروجی اکسل واقعی (.xlsx) — بدون کتابخانه؛ فایل‌های XML با Utilities.zip بسته می‌شوند ----------
 // CSV در ویندوزِ فارسی همه ستون‌ها را در یک سلول می‌ریزد؛ xlsx همه‌جا درست باز می‌شود.
-// شش برگه دقیقاً مثل فایل «نمونه گزارش۲» (عنوان و ترتیب ستون‌ها، رنگ سطر عنوان)؛ هر گزارش بر اساس «نوع کلاس/برنامه» در برگه خودش می‌رود.
+// شش برگه مثل فایل «نمونه گزارش۲» (عنوان و ترتیب ستون‌ها، رنگ سطر عنوان؛ از نسخه ۹ بدون «بستر برگزاری»، نوع کلاس = حضوری یا مجازی)؛ هر گزارش بر اساس «نوع کلاس/برنامه» در برگه خودش می‌رود.
 // هر ستون: [عنوان، عرض، فیلد]. فیلد خالی = این اطلاعات در فرم بات پرسیده نمی‌شود و ستون برای پرکردن دستی خالی می‌ماند.
 // «لینک مستندات» همه برگه‌ها = لینک پست کانال. فیلدها در excelSheets_ ساخته می‌شوند.
 var XL_SHEETS = [
@@ -166,7 +166,7 @@ var XL_SHEETS = [
     ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'type']] },
   { type: 'مجازی', name: 'سوادرسانه مجازی (لایو)', color: 'FF00B050', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
     ['مخاطبین', 15, 'aud'], ['نام سخنران / مدرس', 22, 'teacher'], ['موضوع', 30, 'subject'], ['تعداد نفرات', 12, 'ppl'],
-    ['بستر برگزاری', 18, 'place'], ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'online']] },
+    ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'type']] },
   { type: 'توانمندسازی', name: 'توانمندسازی گردان', color: 'FF00B0F0', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['ناحیه', 15, 'city'],
     ['برگزار کننده', 14, 'org'], ['نوع مخاطب', 11, 'kind'], ['مخاطبین', 30, 'aud'], ['موضوع', 30, 'subject'], ['نام سخنران / مدرس', 22, 'teacher'],
     ['تعداد نفرات', 12, 'ppl'], ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'sub']] },
@@ -220,7 +220,6 @@ function excelSheets_(list, cities, channelId, username) {
         sub: subLabel_(r.class_sub), // حضوری/مجازیِ توانمندسازی ، نوع تولید ، کنش مدرس
         org: EMPOWER_ORG_XL[org] || '', kind: empowerKindOf_(aud), pub: PRODUCT_PUBLISH
       };
-      x.online = x.place ? onlineClassKind_(r.place) : ''; // سامانه نسرا ← آفلاین ، بقیه ← آنلاین
       x.cpub = isV3_(r) ? x.sub : (x.sub ? x.sub + (x.place ? ' — ' + x.place : '') : x.place); // خلاقانه: بستر انتشار (گزارش قدیمی: «چاپ بنر — میدان امام»)
       return def.cols.map(function (c) { return c[2] ? x[c[2]] : ''; });
     });
@@ -867,7 +866,7 @@ function pendingAlert_(reports) {
   var cutoff = Utilities.formatDate(new Date(Date.now() - hours * 3600000), 'Asia/Tehran', 'yyyy-MM-dd HH:mm:ss');
   var list = overduePending_(reports, cutoff);
   if (!list.length) return 0;
-  tgSend_(groupId, pendingAlertText_(list, hours), ikb_(list.slice(0, PENDING_ALERT_MAX).map(function (r) { return pendingRowBtns_(r, 'rq:' + r.report_id); })));
+  tgSend_(groupId, pendingAlertText_(list, hours), ikb_(list.slice(0, PENDING_ALERT_MAX).map(function (r) { return pendingRowBtns_(r, 'rq:' + r.report_id); })), groupThread_('review'));
   return list.length;
 }
 var PENDING_ALERT_MAX = 15;

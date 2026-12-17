@@ -253,13 +253,13 @@ function submitSkyRequest_(cb, s, u) {
   if (!groupId) { tgAnswerCb_(cb.id, 'گروه ادمین‌ها هنوز تنظیم نشده است؛ به ادمین خبر دهید.', true); return; }
   skySheetReady_();
   var rid = nextId_('class_request_counter'), text = skyRequestText_(k), city = getCityById_(u.city_id);
-  var main = tgSend_(groupId, text);
+  var thread = groupThread_('sky'), main = tgSend_(groupId, text, null, thread); // 🗂 تاپیک درخواست‌های کلاس آنلاین
   if (!main) { tgAnswerCb_(cb.id, 'ارسال به گروه ادمین‌ها ناموفق بود؛ چند دقیقه بعد دوباره «ارسال درخواست» را بزنید.', true); return; }
   var row = { request_id: rid, telegram_id: String(tg), employee_name: u.full_name, city_id: u.city_id, title: k.title,
     start_jalali: keyText_(k.start), end_jalali: keyText_(k.end), class_time: k.time, manager_codes: k.codes.join(','),
     status: 'pending', group_chat_id: String(groupId), group_msg_id: String(main.message_id), ctrl_msg_id: '', link: '',
     handled_by: '', handled_at: '', note: '', created_at: nowStr_() };
-  var ctrl = tgCall_('sendMessage', { chat_id: groupId, text: skyCtrlText_(row, city, cb.from), reply_markup: skyCtrlKb_(rid, false),
+  var ctrl = tgCall_('sendMessage', { chat_id: groupId, message_thread_id: thread, text: skyCtrlText_(row, city, cb.from), reply_markup: skyCtrlKb_(rid, false),
     reply_parameters: { message_id: main.message_id, allow_sending_without_reply: true } });
   row.ctrl_msg_id = ctrl ? String(ctrl.message_id) : '';
   appendRow_('ClassRequests', row);
@@ -340,12 +340,12 @@ function skySendLink_(r, link, from, groupId) {
     '\n⌚️ساعت برگزاری: ' + r.class_time + '\n\n🔗 لینک کلاس (برای شرکت‌کنندگان و فراگیران):\n' + link +
     '\n\n👤 برای ورود به‌عنوان مدیر، «📘 آموزش مدیریت کلاس» را بزنید.';
   var sent = tgSend_(num_(r.telegram_id), text, ikb_([[btn_('📘 آموزش مدیریت کلاس', 'sk:g:new')]]));
-  if (!sent) { tgSend_(groupId, '⚠️ لینک درخواست ' + r.request_id + ' به ' + r.employee_name + ' نرسید (شاید بات را بسته است). لینک را مستقیم برایش بفرستید.'); return false; }
+  if (!sent) { tgSend_(groupId, '⚠️ لینک درخواست ' + r.request_id + ' به ' + r.employee_name + ' نرسید (شاید بات را بسته است). لینک را مستقیم برایش بفرستید.', null, groupThread_('sky')); return false; }
   updateRow_('ClassRequests', r._row, { status: 'sent', link: link, handled_by: who, handled_at: nowStr_() });
   if (num_(r.ctrl_msg_id)) {
     tgEdit_(groupId, num_(r.ctrl_msg_id), '🖥 درخواست کلاس اسکای روم — شماره ' + r.request_id + '\n👤 ' + r.employee_name + ' — «' + r.title + '»\n\n✅ لینک ارسال شد — ' + who + ' — ' + todayJalaliStr_() + '\n🔗 ' + link, skyCtrlKb_(r.request_id, true));
   }
-  tgSend_(groupId, '✅ لینک کلاس درخواست ' + r.request_id + ' برای ' + r.employee_name + ' فرستاده شد.');
+  tgSend_(groupId, '✅ لینک کلاس درخواست ' + r.request_id + ' برای ' + r.employee_name + ' فرستاده شد.', null, groupThread_('sky'));
   return true;
 }
 function skyReject_(r, reason, from, groupId) {
@@ -356,5 +356,5 @@ function skyReject_(r, reason, from, groupId) {
   if (num_(r.ctrl_msg_id)) {
     tgEdit_(groupId, num_(r.ctrl_msg_id), '🖥 درخواست کلاس اسکای روم — شماره ' + r.request_id + '\n👤 ' + r.employee_name + ' — «' + r.title + '»\n\n❌ رد شد — ' + who + ' — ' + todayJalaliStr_() + '\n📝 ' + reason, skyCtrlKb_(r.request_id, false));
   }
-  tgSend_(groupId, '❌ درخواست ' + r.request_id + ' رد شد و دلیل برای ' + r.employee_name + ' فرستاده شد.');
+  tgSend_(groupId, '❌ درخواست ' + r.request_id + ' رد شد و دلیل برای ' + r.employee_name + ' فرستاده شد.', null, groupThread_('sky'));
 }

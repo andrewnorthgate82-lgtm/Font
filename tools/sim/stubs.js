@@ -40,6 +40,8 @@ function makeEnv() {
   function tg(method, payload) {
     tgCalls.push({ method, p: payload });
     if (tgResult.failMethods[method]) return { ok: false, description: 'Bad Request: sim fail' };
+    const custom = tgResult.failIf && tgResult.failIf(method, payload); // خطای دلخواه سناریو (مثلاً تاپیک پاک‌شده)
+    if (custom) return custom;
     if (method === 'sendMediaGroup') return { ok: true, result: payload.media.map(() => ({ message_id: ++msgId })) };
     if (method === 'getChat') return { ok: true, result: { id: -100777, title: 'کانال', type: 'channel' } };
     if (method === 'getMe') return { ok: true, result: { id: 1, username: 'nasraesfahanbot' } };

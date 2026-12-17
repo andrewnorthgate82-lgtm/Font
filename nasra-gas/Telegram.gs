@@ -2,9 +2,31 @@
 // فاز ۲: دستور /admin و همه دکمه‌های «A:» به Admin.gs می‌روند.
 // امنیت: doPost فقط وقتی پردازش می‌کند که ?key= برابر GAS_KEY در Script Properties باشد (Worker این کلید را می‌فرستد).
 
+// ---------- تاپیک‌های گروه ادمین‌ها (Topics) ----------
+// هر پیامِ ارسالی به گروهی که آپدیت فعلی از تاپیکی از آن آمده، در همان تاپیک می‌رود (پاسخ دکمه‌ها و پیام‌های تاییدی).
+// پیام‌های تازه هر بخش (بررسی گزارش‌ها، درخواست عضویت، کلاس آنلاین) با groupThread_ به تاپیک همان بخش می‌روند
+// (Settings: topic_review / topic_join / topic_sky ؛ 0 یا خالی = تاپیک اصلی General). تنظیم: در هر تاپیک دستور /topic
+var TG_CTX = { chat: '', thread: 0 };
+var THREAD_METHODS = { sendMessage: 1, sendPhoto: 1, sendVideo: 1, sendAnimation: 1, sendDocument: 1, sendAudio: 1, sendVoice: 1, sendMediaGroup: 1, copyMessage: 1, forwardMessage: 1 };
+var GROUP_TOPICS = [['review', '📝 بررسی گزارش‌ها و یادآوری‌ها'], ['join', '👤 درخواست‌های عضویت'], ['sky', '🖥 درخواست‌های کلاس آنلاین']];
+function setTgContext_(msg) {
+  TG_CTX = msg && msg.chat && msg.is_topic_message && num_(msg.message_thread_id) ? { chat: String(msg.chat.id), thread: num_(msg.message_thread_id) } : { chat: '', thread: 0 };
+}
+function groupThread_(kind) { return num_(getSetting_('topic_' + kind)); } // 0 = تاپیک اصلی
+// message_thread_id: عدد صریح ← همان (0 = تاپیک اصلی) ؛ نبودنش ← تاپیک آپدیت فعلی اگر همان گروه باشد
+function withThread_(method, payload) {
+  if (!THREAD_METHODS[method] || !payload || payload.chat_id === undefined) return payload;
+  var p = {}, k;
+  for (k in payload) if (payload.hasOwnProperty(k)) p[k] = payload[k];
+  if (p.message_thread_id === undefined && TG_CTX.thread && String(p.chat_id) === TG_CTX.chat) p.message_thread_id = TG_CTX.thread;
+  if (!num_(p.message_thread_id)) delete p.message_thread_id;
+  return p;
+}
+
 function tgCall_(method, payload, _tried) {
   var token = getProp_('BOT_TOKEN');
   if (!token) throw new Error('BOT_TOKEN در Script Properties تنظیم نشده است');
+  payload = withThread_(method, payload);
   bumpFetchCounter_();
   var res;
   try {
@@ -25,10 +47,34 @@ function tgCall_(method, payload, _tried) {
     return tgCall_(method, payload, true);
   }
   if (!body.ok) {
-    log_('error', 'telegram:' + method, (body.description || res.getResponseCode()), '');
+    var desc = String(body.description || res.getResponseCode()), mig = body.parameters && body.parameters.migrate_to_chat_id, q, k;
+    if (payload && payload.message_thread_id && /thread|topic/i.test(desc)) { // تاپیک پاک یا بسته شده ← تاپیک اصلی
+      log_('warn', 'telegram:' + method, 'topic ' + payload.message_thread_id + ': ' + desc + ' ← تاپیک اصلی', '');
+      forgetTopic_(payload.chat_id, payload.message_thread_id);
+      q = {}; for (k in payload) if (payload.hasOwnProperty(k)) q[k] = payload[k];
+      q.message_thread_id = 0;
+      return tgCall_(method, q, _tried);
+    }
+    if (mig && THREAD_METHODS[method] && payload && String(payload.chat_id) === String(getSettingNum_('review_group_id'))) { // گروه به سوپرگروه ارتقا یافت (مثلاً با روشن کردن Topics) ؛ فقط ارسال تازه، نه ویرایش پیام قدیمی
+      migrateReviewGroup_(payload.chat_id, mig);
+      q = {}; for (k in payload) if (payload.hasOwnProperty(k)) q[k] = payload[k];
+      q.chat_id = mig;
+      return tgCall_(method, q, _tried);
+    }
+    log_('error', 'telegram:' + method, desc, '');
     return null;
   }
   return body.result;
+}
+// تاپیکی که پاک شده ← آن بخش از این به بعد در تاپیک اصلی
+function forgetTopic_(chatId, thread) {
+  if (String(chatId) !== String(getSettingNum_('review_group_id'))) return;
+  GROUP_TOPICS.forEach(function (t) { if (groupThread_(t[0]) === num_(thread)) setSetting_('topic_' + t[0], 0, 'تاپیک گروه ادمین‌ها برای «' + t[1] + '» (0 = تاپیک اصلی)'); });
+}
+function migrateReviewGroup_(oldId, newId) {
+  if (String(oldId) !== String(getSettingNum_('review_group_id')) || !newId) return;
+  setSetting_('review_group_id', newId, 'آیدی گروه بررسی ادمین‌ها');
+  log_('warn', 'group-migrated', oldId + ' → ' + newId, '');
 }
 function bumpFetchCounter_() { // برآورد مصرف روزانه UrlFetch برای /status
   try {
@@ -43,9 +89,11 @@ function fetchCountToday_() {
     return num_(cache_().get('fetch_' + day));
   } catch (e) { return 0; }
 }
-function tgSend_(chatId, text, replyMarkup) {
+// thread (اختیاری): تاپیک گروه (groupThread_)؛ بدون آن ← تاپیک آپدیت فعلی (یا بدون تاپیک)
+function tgSend_(chatId, text, replyMarkup, thread) {
   var p = { chat_id: chatId, text: text }; // parse_mode فرستاده نمی‌شود: متن خام
   if (replyMarkup) p.reply_markup = replyMarkup;
+  if (thread !== undefined) p.message_thread_id = num_(thread);
   return tgCall_('sendMessage', p);
 }
 function tgEdit_(chatId, messageId, text, replyMarkup) {
@@ -89,19 +137,22 @@ function mediaSendPlan_(items) {
 }
 // خروجی: آرایه پیام‌های فرستاده‌شده (اولی همان پیام کپشن‌دار است) یا null. اگر وسط کار یکی ناموفق شود،
 // پیام‌های فرستاده‌شده پاک می‌شوند تا پست نصفه در کانال/گروه نماند.
-function tgSendAlbum_(chatId, items, caption) {
+function tgSendAlbum_(chatId, items, caption, thread) {
   var plan = mediaSendPlan_(items), out = [];
   if (!plan.length) return null;
   for (var s = 0; s < plan.length; s++) {
     var x = plan[s], cap = s === 0 ? caption : '', res;
     if (x.method === 'sendMediaGroup') {
-      res = tgCall_('sendMediaGroup', { chat_id: chatId, media: x.items.map(function (it, i) {
+      var g = { chat_id: chatId, media: x.items.map(function (it, i) {
         var m = { type: mediaKind_(it), media: String(it.file_id) };
         if (i === 0 && cap) m.caption = cap;
         return m;
-      }) });
+      }) };
+      if (thread !== undefined) g.message_thread_id = num_(thread);
+      res = tgCall_('sendMediaGroup', g);
     } else {
       var k = mediaKind_(x.items[0]), p = { chat_id: chatId };
+      if (thread !== undefined) p.message_thread_id = num_(thread);
       p[k] = String(x.items[0].file_id);
       if (cap) p.caption = cap;
       var one = tgCall_(x.method, p);
@@ -213,6 +264,7 @@ function cleanText_(s) {
 }
 
 function routeUpdate_(u) {
+  setTgContext_(u.callback_query ? u.callback_query.message : u.message); // پاسخ‌ها در همان تاپیک گروه
   if (u.callback_query) return routeCallback_(u.callback_query);
   if (!u.message) return; // my_chat_member و channel_post در فاز ۱ پردازش نمی‌شوند
   var msg = u.message, chatType = msg.chat && msg.chat.type;
@@ -297,8 +349,10 @@ function routePrivateMessage_(msg) {
 }
 
 function routeGroupMessage_(msg) {
+  if (msg.migrate_to_chat_id) { migrateReviewGroup_(msg.chat.id, msg.migrate_to_chat_id); return; } // گروه به سوپرگروه ارتقا یافت
   var text = cleanText_(msg.text);
   if (text === '/here' || text.indexOf('/here@') === 0) { handleHereGroup_(msg); return; }
+  if (text === '/topic' || text.indexOf('/topic@') === 0) { handleTopicCommand_(msg); return; } // 🗂 تاپیک هر بخش
   var tg = msg.from && msg.from.id;
   if (!tg || !text) return;
   var session = getSession_(msg.chat.id, tg);
@@ -316,6 +370,7 @@ function routeCallback_(cb) {
 
   if (data.indexOf('A:') === 0) return handleAdminCb_(cb, session, data); // فاز ۲: پنل مدیریت
   if (data === 's1' || data === 's2' || data === 'st') return handleSetupCb_(cb, data);
+  if (data.indexOf('gt:') === 0) return handleTopicCb_(cb, data); // 🗂 تاپیک هر بخش در گروه ادمین‌ها
   if (data.indexOf('rc:') === 0 || data.indexOf('pg:rc:') === 0) return handleRegCityCb_(cb, session, data);
   if (data.indexOf('ga:') === 0 || data.indexOf('gd:') === 0) return handleRegDecisionCb_(cb, data);
   if (data.indexOf('re:') === 0) return handleResubmitCb_(cb, session, data);

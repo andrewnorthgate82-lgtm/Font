@@ -140,6 +140,37 @@ function handleHereGroup_(msg) {
   tgSend_(msg.chat.id, TXT.GROUP_SAVED);
   tgSend_(tg, TXT.SETUP_STEP2, setupBtnKb_('s2')); // قدم بعدی در خصوصی (اگر بات را استارت نکرده باشند، دکمه «بررسی کردم، ادامه» در خصوصی کار می‌کند)
 }
+// ---------- 🗂 تاپیک هر بخش در گروه ادمین‌ها ----------
+// در گروهِ دارای Topics، داخل هر تاپیک دستور /topic را بفرستید و بخشی را که باید آن‌جا بیاید انتخاب کنید.
+// /topic در تاپیک اصلی (General) ← آن بخش به تاپیک اصلی برمی‌گردد.
+function topicName_(thread) { return num_(thread) ? 'تاپیک #' + num_(thread) : 'تاپیک اصلی'; }
+function topicsStatusText_() {
+  return GROUP_TOPICS.map(function (t) { return '• ' + t[1] + ' ← ' + topicName_(groupThread_(t[0])); }).join('\n');
+}
+function topicKb_() {
+  return ikb_(GROUP_TOPICS.map(function (t) { return [btn_(t[1], 'gt:' + t[0])]; }));
+}
+function handleTopicCommand_(msg) {
+  var chatId = msg.chat.id, tg = msg.from && msg.from.id;
+  if (!isAdminTg_(tg)) { tgSend_(chatId, TXT.NO_ACCESS); return; }
+  if (String(chatId) !== String(getSettingNum_('review_group_id'))) { tgSend_(chatId, '⚠️ این گروه، گروه بررسی ثبت‌شده نیست. اول در همین گروه /here بفرستید.'); return; }
+  var here = msg.is_topic_message ? num_(msg.message_thread_id) : 0;
+  tgSend_(chatId, '🗂 کدام بخش در «' + topicName_(here) + '» (همین‌جا) بیاید؟\n\nوضعیت فعلی:\n' + topicsStatusText_() +
+    (msg.chat.is_forum ? '' : '\n\nℹ️ Topics این گروه روشن نیست؛ همه بخش‌ها در خود گروه می‌آیند.'), topicKb_());
+}
+function handleTopicCb_(cb, data) {
+  var chatId = cb.message.chat.id, tg = cb.from.id, kind = data.slice(3);
+  var t = GROUP_TOPICS.filter(function (x) { return x[0] === kind; })[0];
+  if (!isAdminTg_(tg)) { tgAnswerCb_(cb.id, TXT.NO_ACCESS, true); return; }
+  if (!t || String(chatId) !== String(getSettingNum_('review_group_id'))) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
+  var here = cb.message.is_topic_message ? num_(cb.message.message_thread_id) : 0;
+  setSetting_('topic_' + kind, here, 'تاپیک گروه ادمین‌ها برای «' + t[1] + '» (0 = تاپیک اصلی)');
+  log_('info', 'topic', kind + '=' + here, '');
+  tgAnswerCb_(cb.id, '✅ ' + t[1] + ' ← ' + topicName_(here));
+  tgEdit_(chatId, cb.message.message_id, '✅ از این به بعد «' + t[1] + '» در ' + (here ? 'همین تاپیک' : 'تاپیک اصلی') + ' می‌آید.\n\nوضعیت فعلی:\n' + topicsStatusText_() +
+    '\n\nبرای بخش دیگر، دکمه‌اش را بزنید یا در تاپیک دیگری /topic بفرستید.', topicKb_());
+}
+
 function handleChannelForward_(msg) {
   var chatId = msg.chat.id, tg = msg.from.id;
   if (!isAdminTg_(tg)) return; // فقط ادمین در حال راه‌اندازی
@@ -236,12 +267,13 @@ function handleStatus_(msg) {
     '• آخرین بکاپ: ' + (getSetting_('last_backup_at') || '— هنوز گرفته نشده (در ویرایشگر یک بار installPhase3 را Run کنید)') + '\n' +
     '• بکاپ شبانه و کارهای روزانه: ' + (triggerStatus_().backup && triggerStatus_().daily ? 'فعال ✅' : 'کامل نصب نشده ⚠️ (installPhase3)') + '\n' +
     '• 🔒 ارسال گزارش: ' + lockStatusLine_() + '\n' +
+    '• 🗂 تاپیک‌های گروه ادمین‌ها (تنظیم: /topic در هر تاپیک):\n' + topicsStatusText_().replace(/^• /gm, '   ') + '\n' +
     liveVersionText_() + '\n' +
     'برای سلامت وبهوک در ویرایشگر Apps Script تابع checkWebhook را Run کنید.');
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۸ — فرم و اکسل تازه';
+var CODE_VERSION = 'نسخه ۹ — فرم کوتاه‌تر و تاپیک‌های گروه';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -253,16 +285,16 @@ function liveVersionText_() {
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
   ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS', 'isManager_', 'permKeysFor_', 'DISTRICT_POSITIONS']],
-  ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'EMPOWER_ARKAN', 'empowerKindOf_', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'platformOptions_']],
+  ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'EMPOWER_ARKAN', 'empowerKindOf_', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'empowerOrgOf_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
-  ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
+  ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_', 'setTgContext_', 'withThread_', 'groupThread_', 'migrateReviewGroup_', 'forgetTopic_', 'GROUP_TOPICS']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_', 'handleDistrictsCb_', 'handleMembersCb_', 'districtMembersText_']],
   ['ReportForm', ['startReport_', 'showStep_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
   ['Automation', ['installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
-  ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_']],
+  ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_', 'handleTopicCommand_', 'handleTopicCb_', 'topicsStatusText_']],
   ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
   ['Tests', ['runTests']]
 ];
@@ -282,7 +314,10 @@ var INSTALL_CONTENT = [
   ['Registration', 'sendNoReportRole_', 'noReportRoleText_'], ['Automation', 'reminderTargets_', 'submitLockedFor_'], ['Setup', 'handleStatus_', 'lockStatusLine_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
   ['Telegram', 'routeCallback_', 'handleDistrictsCb_'], ['Telegram', 'mainMenuKb_', 'DISTRICTS'], ['Registration', 'rolesKb_', 'DISTRICT_POSITIONS'],
   ['Admin', 'setUserPosition_', 'MANAGER_ROLE'], ['Automation', 'sendStaffExcel_', 'DISTRICT_POSITIONS'],
-  ['Tests', 'runTests', '۴۱)']
+  ['Caption', 'buildCaption_', "'💢 نام عملیات', f.operation_name || 'ندارد')]);"], ['ReportForm', 'submitReport_', "place: has('act')"], ['Automation', 'excelSheets_', 'EMPOWER_ORG_XL'],
+  ['Review', 'sendReportToReview_', "groupThread_('review')"], ['Registration', 'submitRegistration_', "groupThread_('join')"], ['Skyroom', 'submitSkyRequest_', "groupThread_('sky')"],
+  ['Automation', 'pendingAlert_', "groupThread_('review')"], ['Telegram', 'routeGroupMessage_', '/topic'], ['Telegram', 'routeCallback_', "'gt:'"], ['Setup', 'handleStatus_', 'topicsStatusText_'],
+  ['Tests', 'runTests', '۴۲)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

@@ -1,5 +1,5 @@
 // Tests.gs — تست‌های پذیرش فاز ۱ تا ۴. در ویرایشگر Apps Script تابع runTests را Run کنید؛
-// در Execution log باید خروجی «41 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
+// در Execution log باید خروجی «42 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
 // تست‌های ۱۲ تا ۱۶ مال پنل مدیریت فاز ۲ (Admin.gs)، ۱۷ تا ۲۰ مال خودکارهای فاز ۳ و ۲۱ تا ۲۳ مال فاز ۴ (دوره ۲۱ تا ۲۰، نقش‌ها، اکسل) هستند؛
 // هیچ‌کدام پیامی به تلگرام نمی‌فرستند و به Google Drive دست نمی‌زنند.
 // نکته: پس از هر به‌روزرسانی کد، یک بار setup()‎ را هم Run کنید (بی‌خطر و تکراری است) تا فرمت متنی ستون‌ها اعمال شود.
@@ -356,14 +356,14 @@ function runTests() {
     eq(sheets.map(function (s) { return s.rows.length; }).join(','), '2,1,1,1,1,1', 'هر گزارش در برگه نوع خودش');
     function heads(i) { return sheets[i].cols.map(function (c) { return c[0]; }).join('|'); }
     eq(heads(0), 'ردیف|تاریخ برگزاری|برگزار کننده|مخاطبین|نام سخنران / مدرس|موضوع|تعداد نفرات|لینک مستندات|نوع کلاس', 'ستون‌های برگه حضوری');
-    eq(heads(1), 'ردیف|تاریخ برگزاری|برگزار کننده|مخاطبین|نام سخنران / مدرس|موضوع|تعداد نفرات|بستر برگزاری|لینک مستندات|نوع کلاس', 'ستون‌های برگه مجازی');
+    eq(heads(1), 'ردیف|تاریخ برگزاری|برگزار کننده|مخاطبین|نام سخنران / مدرس|موضوع|تعداد نفرات|لینک مستندات|نوع کلاس', 'ستون‌های برگه مجازی (بدون بستر برگزاری)');
     eq(heads(2), 'ردیف|تاریخ برگزاری|ناحیه|برگزار کننده|نوع مخاطب|مخاطبین|موضوع|نام سخنران / مدرس|تعداد نفرات|لینک مستندات|نوع کلاس', 'ستون‌های برگه توانمندسازی');
     eq(heads(3), 'ردیف|تاریخ برگزاری|برگزار کننده|مخاطبین|موضوع|بستر انتشار|لینک مستندات', 'ستون‌های برگه خلاقانه');
     eq(heads(4), 'ردیف|تاریخ برگزاری|برگزار کننده|نام تولید کننده|موضوع|نوع تولید|بستر انتشار|لینک مستندات', 'ستون‌های برگه تولیدات');
     eq(heads(5), 'ردیف|تاریخ برگزاری|برگزار کننده|نام سخنران / مدرس|موضوع|کنش مدرس|نوع کنش|لینک مستندات', 'ستون‌های برگه کنش مدرسان');
     eq(sheets[0].rows[0].join('|'), '1|1405/07/21|کاشان|عموم مردم|ن|=1+1|35|https://t.me/c/1234567890/40|حضوری', 'ردیف اول به ترتیب تاریخ');
     eq(sheets[0].rows[1].slice(2, 4).join('|') + '|' + typeof sheets[0].rows[1][6], 'نجف آباد|تجمعات میادین|number', 'مخاطبین تجمعات میادین؛ تعداد «عدد» است (قابل جمع در اکسل)');
-    eq(sheets[1].rows[0].join('|'), '1|1405/08/20|کاشان|عموم مردم|ن|لایو|35|سامانه نسرا||آفلاین', 'مجازی: نسرا ← آفلاین، بدون پست = بدون لینک');
+    eq(sheets[1].rows[0].join('|'), '1|1405/08/20|کاشان|عموم مردم|ن|لایو|35||مجازی', 'مجازی: نوع کلاس = مجازی، بدون پست = بدون لینک');
     eq(sheets[2].rows[0].join('|'), '1|1405/08/02|نجف آباد|ستاد ناحیه|اعضا|گروهان رصد|رصد|ن|35||مجازی', 'توانمندسازی: برگزار کننده، نوع مخاطب، مخاطبین، نوع کلاس');
     eq(sheets[3].rows[0].join('|'), '1|1405/08/04|نجف آباد|تجمعات میادین|کلیپ|صداو سیما (انتشار کلیپ)|', 'خلاقانه: بستر انتشار با نام اکسل');
     eq(sheets[4].rows[0].join('|'), '1|1405/08/10|کاشان|تولیدکننده|کلیپ|موشن گرافیک|استانی|https://t.me/c/1234567890/60', 'تولیدات: بستر انتشار همیشه استانی');
@@ -371,7 +371,7 @@ function runTests() {
     var old = excelSheets_([R({ report_id: 1, city_id: 23, class_type: 'مجازی', form_v: '2', audience: 'عموم', place: 'اسکای روم', event_jalali: '1405/08/01' }),
       R({ report_id: 2, city_id: 23, class_type: 'خلاقانه', form_v: '2', audience: '', class_sub: '#چاپ_بنر', place: 'میدان', event_jalali: '1405/08/01' }),
       R({ report_id: 3, city_id: 23, class_type: 'توانمندسازی', form_v: '2', audience: 'گردان', class_sub: 'حضوری', event_jalali: '1405/08/01' })], cities, 0, '');
-    eq(old[1].rows[0][3] + '|' + old[1].rows[0][9] + '|' + old[3].rows[0][5] + '|' + old[2].rows[0].slice(3, 6).join(','), 'عموم مردم|آنلاین|چاپ بنر — میدان|,,', 'گزارش قدیمی: عموم ← عموم مردم، بستر قدیمی، گردان ← خالی');
+    eq(old[1].rows[0][3] + '|' + old[1].rows[0][8] + '|' + old[3].rows[0][5] + '|' + old[2].rows[0].slice(3, 6).join(','), 'عموم مردم|مجازی|چاپ بنر — میدان|,,', 'گزارش قدیمی: عموم ← عموم مردم، بستر قدیمی خلاقانه، گردان ← خالی');
     eq(channelPostLink_(-1001234567890, '@nasra_isf', 51), 'https://t.me/nasra_isf/51', 'لینک کانال عمومی');
     var parts = xlsxBook_(sheets), byName = {};
     parts.forEach(function (p) { byName[p.name] = p.content; });
@@ -568,16 +568,16 @@ function runTests() {
     function cap(extra) { return buildCaption_(F(extra)); }
     var head = '📅 تاریخ درج در کانال: 1405/08/06\n✅ نام استان: #اصفهان\n✅ معاونت: #نسرا\n🗓 ماه: #آبان1405\n📍 ناحیه برگزار کننده: #نجف_آباد\n';
     eq(cap({ class_type: 'حضوری', audience: 'تجمعات میادین', operation_name: '', place: 'مسجد جامع' }), head + '⭕️ نوع کلاس/ برنامه: #حضوری\n👥 نوع مخاطبین: #تجمعات_میادین\n' +
-      '📆 تاریخ برگزاری: 1405/08/03\n⏰ ساعت برگزاری: 18:30\n⏳ مدت زمان برگزاری: 60 دقیقه\n👨‍🏫 مدرس یا سخنران: حامد کمال\n📄 موضوع: جنگ شناختی\n' +
-      '🚻 تعداد نفرات شرکت کننده: 40 نفر\n🏫 بستر / مکان برگزاری: مسجد جامع\n💢 نام عملیات: ندارد', 'کپشن حضوری (تجمعات میادین)');
-    eq(cap({ class_type: 'مجازی' }), head + '⭕️ نوع کلاس: #مجازی\n👥 نوع مخاطبین: #عموم_مردم\n📆 تاریخ برگزاری: 1405/08/03\n⏳ مدت زمان برگزاری: 60 دقیقه\n' +
-      '👨‍🏫 مدرس یا سخنران: حامد کمال\n📄 موضوع: جنگ شناختی\n🚻 تعداد نفرات شرکت کننده: 40 نفر\n💻 بستر برگزاری: سامانه اسکای روم\n🔗 لینک برگزاری: https://skyroom.online/ch/x', 'کپشن مجازی (بدون ساعت)');
+      '📆 تاریخ برگزاری: 1405/08/03\n⏰ ساعت برگزاری: 18:30\n👨‍🏫 مدرس یا سخنران: حامد کمال\n📄 موضوع: جنگ شناختی\n' +
+      '🚻 تعداد نفرات شرکت کننده: 40 نفر\n💢 نام عملیات: ندارد', 'کپشن حضوری (تجمعات میادین) بدون مدت و مکان');
+    eq(cap({ class_type: 'مجازی' }), head + '⭕️ نوع کلاس: #مجازی\n👥 نوع مخاطبین: #عموم_مردم\n📆 تاریخ برگزاری: 1405/08/03\n' +
+      '👨‍🏫 مدرس یا سخنران: حامد کمال\n📄 موضوع: جنگ شناختی\n🚻 تعداد نفرات شرکت کننده: 40 نفر\n🔗 لینک برگزاری: https://skyroom.online/ch/x', 'کپشن مجازی (بدون ساعت، مدت و بستر)');
     eq(cap({ class_type: 'توانمندسازی', class_sub: 'مجازی', audience: 'گروهان مدرسان', link: '' }), head + '⭕️ نوع کلاس/ برنامه: #توانمندسازی (مجازی)\n🏛 برگزار کننده: #ستاد_ناحیه\n' +
-      '👥 نوع مخاطب: #اعضا\n🎯 مخاطبین: گروهان مدرسان\n📆 تاریخ برگزاری: 1405/08/03\n⏰ ساعت برگزاری: 18:30\n⏳ مدت زمان برگزاری: 60 دقیقه\n📄 موضوع: جنگ شناختی\n' +
-      '👨‍🏫 مدرس یا سخنران: حامد کمال\n🚻 تعداد نفرات شرکت کننده: 40 نفر\n💻 بستر برگزاری: سامانه اسکای روم\n🔗 لینک برگزاری: ندارد', 'کپشن توانمندسازی مجازی ستاد ناحیه');
+      '👥 نوع مخاطب: #اعضا\n🎯 مخاطبین: گروهان مدرسان\n📆 تاریخ برگزاری: 1405/08/03\n⏰ ساعت برگزاری: 18:30\n📄 موضوع: جنگ شناختی\n' +
+      '👨‍🏫 مدرس یا سخنران: حامد کمال\n🚻 تعداد نفرات شرکت کننده: 40 نفر\n🔗 لینک برگزاری: ندارد', 'کپشن توانمندسازی مجازی ستاد ناحیه');
     var ce = cap({ class_type: 'توانمندسازی', class_sub: 'حضوری', audience: 'اعضای دسته سایبری پایگاه', operation_name: 'بصیرت', place: 'پایگاه\nسالن ۲' });
     ok(ce.indexOf('#توانمندسازی (حضوری)\n🏛 برگزار کننده: #حوزه_و_پایگاه\n👥 نوع مخاطب: #اعضا\n🎯 مخاطبین: اعضای دسته سایبری پایگاه\n') !== -1 && ce.indexOf('نام عملیات') === -1 &&
-      /🏫 بستر \/ مکان برگزاری:\nپایگاه\nسالن ۲$/.test(ce), 'توانمندسازی حضوری حوزه و پایگاه: #اعضا، بدون نام عملیات، مکان چندخطی:\n' + ce);
+      ce.indexOf('مکان') === -1 && /🚻 تعداد نفرات شرکت کننده: 40 نفر$/.test(ce), 'توانمندسازی حضوری حوزه و پایگاه: #اعضا، بدون نام عملیات و مکان:\n' + ce);
     eq(cap({ class_type: 'خلاقانه', class_sub: '#بنر', participants: 3000, link: '' }), head + '⭕️ نوع فعالیت: #خلاقانه\n👥 نوع مخاطبین: #عموم_مردم\n📆 تاریخ انتشار: 1405/08/03\n' +
       '📄 موضوع: جنگ شناختی\n📢 بستر انتشار: #بنر\n👁 تعداد بازدید: 3000\n🔗 لینک پست: ندارد', 'کپشن خلاقانه');
     eq(cap({ class_type: 'تولیدات', class_sub: '#موشن_گرافیک' }), head + '⭕️ نوع فعالیت: #تولیدات\n👨‍🏫 تولید کننده: حامد کمال\n📄 موضوع محتوا: جنگ شناختی\n🎞 نوع محتوا: #موشن_گرافیک', 'کپشن تولیدات');
@@ -605,8 +605,8 @@ function runTests() {
     var rv3 = { status: 'approved', class_type: 'خلاقانه', class_sub: '#بنر', audience: 'عموم مردم', form_v: '3' };
     function fields(r) { return reportEditFields_(r).map(function (f) { return f[0]; }).join(','); }
     eq(fields(rv3), 'class,aud,date,subject,sub,views,link', 'بخش‌های ویرایش خلاقانه (با مخاطبین)');
-    eq(fields({ class_type: 'مجازی', form_v: '3' }), 'class,date,duration,teacher,subject,participants,platform,link', 'مجازی: مخاطبین یک‌گزینه‌ای ← بدون دکمه');
-    eq(fields({ class_type: 'توانمندسازی', class_sub: 'حضوری', form_v: '3' }), 'class,aud,sub,date,time,duration,subject,teacher,participants,place', 'بخش‌های ویرایش توانمندسازی');
+    eq(fields({ class_type: 'مجازی', form_v: '3' }), 'class,date,teacher,subject,participants,link', 'مجازی: مخاطبین یک‌گزینه‌ای ← بدون دکمه');
+    eq(fields({ class_type: 'توانمندسازی', class_sub: 'حضوری', form_v: '3' }), 'class,aud,sub,date,time,subject,teacher,participants', 'بخش‌های ویرایش توانمندسازی');
     eq(fields({ class_type: 'کنش مدرسان', class_sub: '#تبلیغ', form_v: '3' }), 'class,date,teacher,subject,sub,act', 'بخش‌های ویرایش کنش مدرسان');
     eq(fields({ class_type: 'خلاقانه', class_sub: '#چاپ_بنر', form_v: '2' }), 'class,sub,subject,date,views,platform,link', 'گزارش نسخه ۲ ← بخش‌های همان نسخه');
     eq(reportEditFields_({ class_type: 'حضوری' }).length, REPORT_EDIT_FIELDS.length, 'گزارش خیلی قدیمی ← فهرست قبلی');
@@ -616,11 +616,10 @@ function runTests() {
     eq(reportPatchFor_(rv3, 'sub', 5, 0).patch.class_sub, '#بروشور', 'پچ بستر انتشار');
     eq(reportPatchFor_(rv3, 'link', '-', 0).patch.link, '', 'پچ لینک ندارد');
     eq(reportPatchFor_({ status: 'approved', class_type: 'کنش مدرسان', class_sub: '#تبلیغ', form_v: '3' }, 'act', 1, 0).patch.place, 'نماز جمعه', 'پچ نوع کنش');
-    eq(reportPatchFor_({ status: 'approved', class_type: 'مجازی', form_v: '3' }, 'platform', 2, 0).patch.place, 'بل میت', 'پچ بستر مجازی (دکمه)');
     eq(reportPatchFor_({ status: 'approved', class_type: 'خلاقانه', class_sub: '#چاپ_بنر', form_v: '2' }, 'platform', 'ورودی شهر', 0).patch.place, 'ورودی شهر', 'پچ بستر گزارش نسخه ۲ (نوشتنی)');
     var pc = reportPatchFor_({ status: 'approved', class_type: 'مجازی', audience: 'عموم', form_v: '2' }, 'class', 0, 0).patch;
     eq([pc.class_type, pc.audience, pc.form_v, pc.class_sub].join(','), 'حضوری,عموم مردم,3,', 'تغییر نوع از پنل ← قالب تازه + مخاطب سازگار');
-    ['A:rw:99999:5:1', 'A:rv:99999:aud:10', 'A:rx:99999:platform', 'A:rx:99999:act', 'A:rv:99999:act:5'].forEach(function (x) { ok(unescape(encodeURIComponent(x)).length <= 64, 'طول ' + x); });
+    ['A:rw:99999:5:1', 'A:rv:99999:aud:10', 'A:rx:99999:act', 'A:rv:99999:act:5'].forEach(function (x) { ok(unescape(encodeURIComponent(x)).length <= 64, 'طول ' + x); });
     // آمار: بازدید خلاقانه جدا از شرکت‌کننده
     var reps = [
       { report_id: 1, status: 'approved', class_type: 'توانمندسازی', class_sub: 'مجازی', city_id: 1, place: 'سامانه اسکای روم', participants: 9, form_v: '3' },
@@ -950,7 +949,7 @@ function runTests() {
     ok(/handleDistrictsCb_/.test(String(routeCallback_)) && /handleMembersCb_/.test(String(routeCallback_)), 'مسیر دکمه‌ها');
   });
 
-  check('۴۱) فرم نسخه ۸: نوع مخاطب (۵ گزینه) ← قدم ۳ هر مخاطب، مخاطبین توانمندسازی (ارکان/اعضا)، کنش مدرسان، بستر مجازی', function () {
+  check('۴۱) فرم نسخه ۸: نوع مخاطب (۵ گزینه) ← قدم ۳ هر مخاطب، مخاطبین توانمندسازی (ارکان/اعضا)، کنش مدرسان؛ نسخه ۹ بدون مدت، مکان و بستر', function () {
     function bytes(x) { return unescape(encodeURIComponent(x)).length; }
     function flow(d) { return formFlow_(d).join(','); }
     eq(TARGETS.join('|'), 'عموم مردم|ستاد ناحیه|حوزه و پایگاه|تجمعات میادین|کنش مدرسان', 'پنج نوع مخاطب');
@@ -963,17 +962,17 @@ function runTests() {
     eq(TEACHER_ACTS['#تبلیغ'].join('،') + '|' + TEACHER_ACTS['#پژوهش'].join('،'), 'تجمع،نماز جمعه،همایش،گفتگو صداو سیما،بلاگری،سخنرانی مجازی مناسبتی|جزوه،پاورپوینت،طرح درس', 'نوع کنش');
     eq(CLASS_SUBS['خلاقانه'].map(subLabel_).join('،'), 'صداو سیما (انتشار کلیپ)،شبکه های اجتماعی (توزیع)،بنر،تلویزیون شهری،ایستگاه سواد رسانه،بروشور', 'بستر انتشار خلاقانه');
     eq(CLASS_SUBS['تولیدات'].map(subLabel_).join('،'), 'کلیپ،یادداشت،پادکست،آلبوم،اینفوگرافیک،موشن گرافیک،پوستر', 'نوع تولید');
-    eq(ONLINE_PLATFORMS.join('،') + '|' + ONLINE_PLATFORMS.map(onlineClassKind_).join('،'), 'سامانه نسرا،سامانه اسکای روم،بل میت|آفلاین،آنلاین،آنلاین', 'بستر مجازی و نوع کلاس اکسل');
+    ok(typeof platformOptions_ === 'undefined' && typeof TXT.ASK_DURATION === 'undefined' && typeof TXT.ASK_PLACE === 'undefined' && typeof TXT.ASK_PLATFORM_ONLINE === 'undefined', 'نسخه ۹: قدم‌های مدت، مکان و بستر برداشته شد');
     eq(flow({}) + '|' + flow({ target: 'عموم مردم' }) + '|' + flow({ target: 'تجمعات میادین', class_type: 'مجازی' }), 'photos,target|photos,target,class|photos,target,class', 'قدم ۲ ← قدم ۳ ؛ مجازی برای تجمعات میادین نیست');
-    eq(flow({ target: 'عموم مردم', class_type: 'حضوری' }), 'photos,target,class,date,hour,duration,teacher,subject,participants,place,operation', 'قدم‌های حضوری');
-    eq(flow({ target: 'عموم مردم', class_type: 'مجازی' }), 'photos,target,class,date,duration,teacher,subject,participants,platform,link', 'قدم‌های مجازی');
+    eq(flow({ target: 'عموم مردم', class_type: 'حضوری' }), 'photos,target,class,date,hour,teacher,subject,participants,operation', 'قدم‌های حضوری');
+    eq(flow({ target: 'عموم مردم', class_type: 'مجازی' }), 'photos,target,class,date,teacher,subject,participants,link', 'قدم‌های مجازی');
     eq(flow({ target: 'تجمعات میادین', class_type: 'خلاقانه' }), 'photos,target,class,date,subject,sub,views,link', 'قدم‌های خلاقانه');
     eq(flow({ target: 'عموم مردم', class_type: 'تولیدات' }), 'photos,target,class,teacher,subject,sub', 'قدم‌های تولیدات');
-    eq(flow({ target: 'ستاد ناحیه', class_type: 'توانمندسازی', class_sub: 'حضوری' }), 'photos,target,aud,sub,date,hour,duration,subject,teacher,participants,place', 'ستاد ناحیه: بدون قدم نوع کلاس');
-    eq(formFlow_({ target: 'حوزه و پایگاه', class_type: 'توانمندسازی', class_sub: 'مجازی' }).length, 12, 'توانمندسازی مجازی ۱۲ قدم');
+    eq(flow({ target: 'ستاد ناحیه', class_type: 'توانمندسازی', class_sub: 'حضوری' }), 'photos,target,aud,sub,date,hour,subject,teacher,participants', 'ستاد ناحیه: بدون قدم نوع کلاس');
+    eq(formFlow_({ target: 'حوزه و پایگاه', class_type: 'توانمندسازی', class_sub: 'مجازی' }).length, 10, 'توانمندسازی مجازی ۱۰ قدم');
     eq(flow({ target: 'کنش مدرسان', class_type: 'کنش مدرسان' }), 'photos,target,date,teacher,subject,sub,act', 'قدم‌های کنش مدرسان');
     eq(stepNo_({ target: 'عموم مردم', class_type: 'خلاقانه' }, 'views') + '|' + stepNo_({}, 'target') + '|' + stepNo_({ target: 'عموم مردم' }, 'class'), 'قدم ۷ از ۸|قدم ۲|قدم ۳', 'شماره قدم');
-    eq(stepNo_({ target: 'عموم مردم', class_type: 'حضوری' }, 'minute'), 'قدم ۵ از ۱۱', 'زیرقدم دقیقه = قدم ساعت');
+    eq(stepNo_({ target: 'عموم مردم', class_type: 'حضوری' }, 'minute'), 'قدم ۵ از ۹', 'زیرقدم دقیقه = قدم ساعت');
     var P = [1];
     eq([firstMissing_({ photos: P }), firstMissing_({ photos: P, target: 'عموم مردم' }), firstMissing_({ photos: P, target: 'ستاد ناحیه', class_type: 'توانمندسازی' }),
       firstMissing_({ photos: P, target: 'ستاد ناحیه', class_type: 'توانمندسازی', audience: 'گروهان رصد' }),
@@ -983,8 +982,8 @@ function runTests() {
     var k = { photos: P, target: 'کنش مدرسان', class_type: 'کنش مدرسان', class_sub: '#تبلیغ', event_year: 1405, event_month: 8, event_day: 1, instructor_name: 'ن', subject: 'س', place: 'جزوه' };
     eq(firstMissing_(k), 'act', 'نوع کنش باید از همان کنش مدرس باشد');
     k.place = 'همایش'; eq(firstMissing_(k), '', 'کنش مدرسان کامل');
-    var v = { photos: P, target: 'عموم مردم', class_type: 'مجازی', place: 'ایتا' };
-    ok(!stepFilled_(v, 'platform') && (v.place = 'بل میت') && stepFilled_(v, 'platform'), 'بستر مجازی فقط از سه گزینه');
+    var v = { photos: P, target: 'عموم مردم', class_type: 'مجازی', event_year: 1405, event_month: 8, event_day: 1, instructor_name: 'ن', subject: 'س', participants: 5 };
+    eq(firstMissing_(v), 'link', 'مجازی: بعد از تعداد ← لینک (بدون مدت و بستر)');
     eq([targetOf_({ class_type: 'توانمندسازی', audience: 'اعضای دسته سایبری پایگاه' }), targetOf_({ class_type: 'خلاقانه', audience: 'تجمعات میادین' }), targetOf_({ class_type: 'مجازی', audience: 'تجمعات میادین' }),
       targetOf_({ class_type: 'کنش مدرسان' }), targetOf_({ class_type: 'حضوری', audience: 'عموم' }), targetOf_({ class_type: '#تولیدات', audience: 'عموم مردم' })].join(','),
       'حوزه و پایگاه,تجمعات میادین,,کنش مدرسان,,عموم مردم', 'نوع مخاطب گزارش ذخیره‌شده از روی نوع و مخاطبین');
@@ -993,14 +992,44 @@ function runTests() {
     eq([audienceOf_({ target: 'تجمعات میادین', class_type: 'حضوری', audience: 'x' }), audienceOf_({ target: 'ستاد ناحیه', class_type: 'توانمندسازی', audience: 'اعضای دسته سایبری پایگاه' }),
       audienceOf_({ target: 'کنش مدرسان', class_type: 'کنش مدرسان', audience: 'عموم مردم' })].join(','), 'تجمعات میادین,,', 'ستون audience');
     var rp = retypePatch_({ class_type: 'حضوری', audience: 'تجمعات میادین' }, 'خلاقانه', '#بنر');
-    ok(rp.audience === 'تجمعات میادین' && rp.form_v === FORM_VERSION && !('place' in rp), 'تغییر نوع: مخاطب سازگار حفظ می‌شود');
+    ok(rp.audience === 'تجمعات میادین' && rp.form_v === FORM_VERSION && rp.place === '' && rp.duration_min === '', 'تغییر نوع: مخاطب سازگار حفظ می‌شود؛ مکان و مدت قدیمی پاک');
     ok(retypePatch_({ class_type: 'حضوری', audience: 'عموم مردم', place: 'مسجد' }, 'توانمندسازی', 'حضوری').audience === '' && retypePatch_({ class_type: 'حضوری', place: 'مسجد' }, 'کنش مدرسان', '#تبلیغ').place === '', 'تغییر نوع: مخاطب/نوع کنشِ ناسازگار خالی');
-    ['ag:4', 'cu:3', 'au:10', 'sb:6', 'ak:5', 'pf:2'].forEach(function (d) { ok(bytes(d) <= 64, 'طول ' + d); });
+    ['ag:4', 'cu:3', 'au:10', 'sb:6', 'ak:5'].forEach(function (d) { ok(bytes(d) <= 64, 'طول ' + d); });
     ok(String(handleFormCb_).indexOf("'au'") !== -1 && String(handleFormCb_).indexOf("'ak'") !== -1, 'دکمه‌های مخاطبین و نوع کنش در فرم');
     eq(stepLabel_('کنش مدرسان', 'sub') + '|' + stepLabel_('خلاقانه', 'sub') + '|' + stepLabel_('توانمندسازی', 'aud'), '🎓 کنش مدرس|📢 بستر انتشار|🎯 مخاطبین', 'برچسب بخش‌ها');
     eq(CFG.SCORE_TYPES.length + '|' + XL_SHEETS.map(function (s) { return s.type; }).join(','), '5|' + CFG.CLASS_TYPES.join(','), 'کنش مدرسان برگه اکسل دارد ولی جزو نمره ماهانه نیست');
     var sc = monthScores_(CFG.CLASS_TYPES.map(function (t, i) { return { report_id: i, status: 'approved', class_type: t, city_id: 1, score: 5, event_year: 1405, event_month: 8, event_day: 1, event_jalali: '1405/08/01' }; }), 1405, 8);
     eq(sc[1].cover + '|' + sc[1].score, '5|5', 'نمره ماهانه: ۵ بخش');
+  });
+
+  check('۴۲) 🗂 تاپیک‌های گروه ادمین‌ها: هر بخش در تاپیک خودش، پاسخ‌ها در همان تاپیک، تاپیک پاک‌شده ← تاپیک اصلی', function () {
+    var G = -100777, saved = { g: getSetting_('review_group_id'), r: getSetting_('topic_review'), j: getSetting_('topic_join'), k: getSetting_('topic_sky') }, ctx = TG_CTX;
+    try {
+      setSetting_('review_group_id', G, ''); setSetting_('topic_review', '', ''); setSetting_('topic_join', '12', ''); setSetting_('topic_sky', '34', '');
+      eq(groupThread_('review') + '|' + groupThread_('join') + '|' + groupThread_('sky'), '0|12|34', 'تاپیک هر بخش (خالی = اصلی)');
+      ok(topicsStatusText_().indexOf('📝 بررسی گزارش‌ها و یادآوری‌ها ← تاپیک اصلی') !== -1 && topicsStatusText_().indexOf('👤 درخواست‌های عضویت ← تاپیک #12') !== -1, 'متن وضعیت:\n' + topicsStatusText_());
+      setTgContext_({ chat: { id: G }, is_topic_message: true, message_thread_id: 34 });
+      eq(withThread_('sendMessage', { chat_id: G, text: 'x' }).message_thread_id, 34, 'پاسخ در همان تاپیکِ آپدیت');
+      ok(!('message_thread_id' in withThread_('sendMessage', { chat_id: G, text: 'x', message_thread_id: 0 })), 'صریحاً تاپیک اصلی ← بدون شماره تاپیک');
+      eq(withThread_('sendMessage', { chat_id: G, text: 'x', message_thread_id: 12 }).message_thread_id, 12, 'تاپیک صریح بخش مقدم است');
+      ok(!('message_thread_id' in withThread_('sendMessage', { chat_id: 555, text: 'x' })) && !('message_thread_id' in withThread_('editMessageText', { chat_id: G, message_id: 1, text: 'x' })), 'پیام خصوصی و ویرایش پیام بدون تاپیک');
+      setTgContext_({ chat: { id: G }, message_thread_id: 34 }); // پیام تاپیک اصلی (is_topic_message ندارد)
+      ok(!('message_thread_id' in withThread_('sendMessage', { chat_id: G, text: 'x' })), 'تاپیک اصلی ← بدون شماره');
+      setTgContext_(null);
+      var kb = topicKb_().inline_keyboard.map(function (r) { return r[0].callback_data; });
+      eq(kb.join(','), 'gt:review,gt:join,gt:sky', 'دکمه‌های /topic');
+      kb.forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64, 'طول ' + d); });
+      ok(/handleTopicCb_/.test(String(routeCallback_)) && /handleTopicCommand_/.test(String(routeGroupMessage_)) && /migrateReviewGroup_/.test(String(routeGroupMessage_)), 'مسیر /topic، دکمه‌ها و ارتقای گروه');
+      ok(String(sendReportToReview_).indexOf("groupThread_('review')") !== -1 && String(submitRegistration_).indexOf("groupThread_('join')") !== -1 && String(submitSkyRequest_).indexOf("groupThread_('sky')") !== -1 && String(pendingAlert_).indexOf("groupThread_('review')") !== -1, 'هر بخش به تاپیک خودش');
+      ok(/thread\|topic/.test(String(tgCall_)) && /THREAD_METHODS\[method\] && payload/.test(String(tgCall_)), 'تاپیک پاک‌شده ← اصلی ؛ گروه ارتقایافته ← آیدی تازه (فقط ارسال تازه)');
+      forgetTopic_(G, 34); forgetTopic_(-1, 12);
+      eq(groupThread_('sky') + '|' + groupThread_('join'), '0|12', 'تاپیک پاک‌شده فراموش شد؛ بقیه دست نخورد');
+      migrateReviewGroup_(-5, -1009); eq(getSettingNum_('review_group_id'), G, 'گروه دیگر ← بدون تغییر');
+      migrateReviewGroup_(G, -1009); eq(getSettingNum_('review_group_id'), -1009, 'ارتقای گروه بررسی ← آیدی تازه');
+    } finally {
+      TG_CTX = ctx;
+      setSetting_('review_group_id', saved.g || '', ''); setSetting_('topic_review', saved.r || '', ''); setSetting_('topic_join', saved.j || '', ''); setSetting_('topic_sky', saved.k || '', '');
+    }
   });
 
   ROLE_PERMS_OVERRIDE = null;
