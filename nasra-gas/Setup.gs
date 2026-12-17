@@ -253,7 +253,7 @@ function liveVersionText_() {
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
   ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS', 'isManager_', 'permKeysFor_', 'DISTRICT_POSITIONS']],
-  ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'platformOptions_']],
+  ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'EMPOWER_ARKAN', 'empowerKindOf_', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'platformOptions_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
   ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید

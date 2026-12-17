@@ -26,7 +26,10 @@ var EMPOWER_AUDIENCES = {
     'مسئولین فضای مجازی پایگاه', 'مسئولان هسته های فضای مجازی پایگاه های بعثت', 'ادمین‌های رسانه‌محله'],
   'حوزه و پایگاه': ['اعضای هسته های فضای مجازی پایگاه های بعثت', 'اعضای دسته سایبری پایگاه']
 };
-var EMPOWER_KIND = { 'ستاد ناحیه': 'ارکان', 'حوزه و پایگاه': 'اعضا' }; // «نوع مخاطب» کپشن و اکسل
+// «نوع مخاطب» کپشن و اکسل، جدا برای هر مخاطب: هر دو برگزار کننده ارکان و اعضا دارند
+//   ستاد ناحیه ← ارکان: مسئول فضای مجازی حوزه ؛ اعضا: ۸ مخاطب دیگر
+//   حوزه و پایگاه ← ارکان: اعضای هسته‌های فضای مجازی پایگاه‌های بعثت ؛ اعضا: اعضای دسته سایبری پایگاه
+var EMPOWER_ARKAN = ['مسئول فضای مجازی حوزه', 'اعضای هسته های فضای مجازی پایگاه های بعثت'];
 var EMPOWER_ORG_XL = { 'ستاد ناحیه': 'ستاد ناحیه', 'حوزه و پایگاه': 'حوزه' }; // ستون «برگزار کننده» برگه توانمندسازی
 
 // زیرشاخه هر نوع — ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند)؛ اضافه کردن به آخر فهرست مشکلی ندارد.
@@ -68,6 +71,12 @@ function empowerOrgOf_(aud) {
   var orgs = Object.keys(EMPOWER_AUDIENCES);
   for (var i = 0; i < orgs.length; i++) if (EMPOWER_AUDIENCES[orgs[i]].indexOf(aud) !== -1) return orgs[i];
   return '';
+}
+// ارکان / اعضا هر مخاطب توانمندسازی ('' = مخاطب توانمندسازی نیست)
+function empowerKindOf_(aud) {
+  aud = String(aud || '');
+  if (!empowerOrgOf_(aud)) return '';
+  return EMPOWER_ARKAN.indexOf(aud) !== -1 ? 'ارکان' : 'اعضا';
 }
 function allEmpowerAudiences_() { return EMPOWER_AUDIENCES['ستاد ناحیه'].concat(EMPOWER_AUDIENCES['حوزه و پایگاه']); }
 // نوع مخاطبِ قدم ۲؛ برای گزارش ذخیره‌شده از روی نوع و مخاطبین (گزارش قدیمی‌ای که معلوم نیست ← '' تا دوباره پرسیده شود)
@@ -187,10 +196,10 @@ function stepLabel_(type, step) {
 }
 // نام کامل نوع برای پیام‌ها و کارت گزارش: «خلاقانه — بنر»
 function classFullLabel_(type, sub) { return cleanType_(type) + (sub ? ' — ' + subLabel_(sub) : ''); }
-// متن «مخاطب» کارت پنل: توانمندسازی ← «ارکان: گروهان مدرسان» ؛ بقیه ← همان مخاطبین
+// متن «مخاطب» کارت پنل: توانمندسازی ← «ستاد ناحیه، اعضا: گروهان مدرسان» ؛ بقیه ← همان مخاطبین
 function audienceText_(rep) {
   var aud = String(rep && rep.audience || ''), org = empowerOrgOf_(aud);
-  return org ? EMPOWER_KIND[org] + ': ' + aud : aud;
+  return org ? org + '، ' + empowerKindOf_(aud) + ': ' + aud : aud;
 }
 // تغییر نوع از پنل ادمین: نوع + زیرشاخه + مخاطبِ سازگار (گزارش نسخه ۲ به قالب تازه می‌رود؛ بخش خالی را ادمین تکمیل می‌کند)
 function retypePatch_(rep, type, sub) {
@@ -238,7 +247,7 @@ function buildCaption_(f) {
   if (t === 'توانمندسازی') {
     var org = empowerOrgOf_(aud), online = sub === 'مجازی';
     L.push(capLine_('⭕️ نوع کلاس/ برنامه', '#توانمندسازی (' + (online ? 'مجازی' : 'حضوری') + ')'), capLine_('🏛 برگزار کننده', tag_(org)),
-      capLine_('👥 نوع مخاطب', tag_(EMPOWER_KIND[org])), capLine_('🎯 مخاطبین', aud));
+      capLine_('👥 نوع مخاطب', tag_(empowerKindOf_(aud))), capLine_('🎯 مخاطبین', aud));
     L = L.concat(when, [dur, subject, teacher, people], online ? [capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link)] : [capLine_('🏫 بستر / مکان برگزاری', f.place)]);
   } else if (t === 'مجازی') {
     L.push(capLine_('⭕️ نوع کلاس', '#مجازی'), audLine, when[0], dur, teacher, subject, people, capLine_('💻 بستر برگزاری', f.place), capLine_('🔗 لینک برگزاری', link));

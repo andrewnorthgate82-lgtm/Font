@@ -218,7 +218,7 @@ function excelSheets_(list, cities, channelId, username) {
         teacher: String(r.instructor_name || ''), ppl: num_(r.participants) || '', aud: aud, type: def.type,
         place: String(r.place || '').replace(/\s*[\r\n]+\s*/g, ' - '), link: channelPostLink_(channelId, username, ids[0]),
         sub: subLabel_(r.class_sub), // حضوری/مجازیِ توانمندسازی ، نوع تولید ، کنش مدرس
-        org: EMPOWER_ORG_XL[org] || '', kind: EMPOWER_KIND[org] || '', pub: PRODUCT_PUBLISH
+        org: EMPOWER_ORG_XL[org] || '', kind: empowerKindOf_(aud), pub: PRODUCT_PUBLISH
       };
       x.online = x.place ? onlineClassKind_(r.place) : ''; // سامانه نسرا ← آفلاین ، بقیه ← آنلاین
       x.cpub = isV3_(r) ? x.sub : (x.sub ? x.sub + (x.place ? ' — ' + x.place : '') : x.place); // خلاقانه: بستر انتشار (گزارش قدیمی: «چاپ بنر — میدان امام»)

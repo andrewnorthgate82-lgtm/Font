@@ -54,11 +54,13 @@ ok(a.rep.event_time === '' && a.rep.operation_name === '' && a.rep.audience === 
 
 // ---------- ستاد ناحیه ← توانمندسازی ----------
 start(); cb('ag:1'); ok(st().data.class_type === 'توانمندسازی' && st().state === 'form:aud' && kb().filter(x => x.startsWith('au:')).length === 9 && kb().includes('au:0=مسئول فضای مجازی حوزه'), 'ستاد ناحیه ← ۹ مخاطب: ' + kb().join('|'));
-cb('au:4'); ok(st().data.audience === 'گروهان رصد' && st().state === 'form:sub' && kb().filter(x => x.startsWith('sb:')).join('|') === 'sb:0=حضوری|sb:1=مجازی', 'مخاطبین ← حضوری/مجازی');
+cb('au:0'); ok(st().data.audience === 'مسئول فضای مجازی حوزه' && st().state === 'form:sub' && kb().filter(x => x.startsWith('sb:')).join('|') === 'sb:0=حضوری|sb:1=مجازی', 'مخاطبین ← حضوری/مجازی');
 cb('sb:1'); ok(st().state === 'form:date', 'توانمندسازی ← تاریخ');
 cb('dq:0'); cb('th:20'); cb('tm:00'); cb('du:120'); cb('sj:1'); cb('tn'); msg('حامد کمال'); msg('25');
 ok(st().state === 'form:platform' && kb().includes('pf:2=بل میت'), 'توانمندسازی مجازی ← بستر (دکمه)');
 cb('pf:0'); cb('lk0'); ok(st().state === 'form:preview', 'توانمندسازی مجازی ← پیش‌نمایش');
+const pcE = env.tgCalls.filter(c => c.p.chat_id == 700 && (c.p.caption || (c.p.media && c.p.media[0].caption))).pop();
+ok((pcE.p.caption || pcE.p.media[0].caption).includes('🏛 برگزار کننده: #ستاد_ناحیه\n👥 نوع مخاطب: #ارکان\n🎯 مخاطبین: مسئول فضای مجازی حوزه'), 'پیش‌نمایش: مسئول فضای مجازی حوزه ← #ارکان');
 // تغییر حضوری/مجازی از پیش‌نمایش: فقط بخش‌های تازه پرسیده شود (بدون نام عملیات)
 cb('pe'); ok(kb().some(x => x.startsWith('ef:target=')) && kb().some(x => x.startsWith('ef:aud=')) && kb().some(x => x.startsWith('ef:sub=')) && kb().some(x => x.startsWith('ef:link=')) && !kb().some(x => /^ef:(operation|class|audience)=/.test(x)), 'دکمه‌های ویرایش همین نوع: ' + kb().join(' '));
 cb('ef:sub'); cb('sb:0'); ok(st().state === 'form:place', 'به حضوری ← فقط مکان (ناقص)؛ نام عملیات پرسیده نمی‌شود');
