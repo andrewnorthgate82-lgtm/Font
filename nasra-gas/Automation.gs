@@ -1,6 +1,6 @@
 // Automation.gs — فاز ۳: بکاپ شبانه خودکار، کارهای روزانه (یادآوری ماهانه، هشدار گزارش معطل، خلاصه ماه)،
 // صف پیام همگانی، و خروجی اکسل واقعی (.xlsx) ماهانه.
-// فاز ۴: دوره گزارش ماهانه ۲۱ تا ۲۰، خواهر/برادر از روی نقش، اکسل پنج‌برگه‌ای مثل فایل نمونه (نصب: installPhase4).
+// فاز ۴: دوره گزارش ماهانه ۲۱ تا ۲۰، خواهر/برادر از روی نقش، اکسل شش‌برگه‌ای مثل فایل «نمونه گزارش۲» (نصب: installPhase4).
 // نصب یک‌باره: در ویرایشگر تابع installPhase3 را Run کنید (اجازه دسترسی به Google Drive برای بکاپ لازم است).
 // تنظیمات قابل تغییر در برگه Settings (اگر نباشند، مقدار پیش‌فرض استفاده می‌شود):
 //   backup_keep = 14            تعداد بکاپ‌هایی که نگه داشته می‌شود (قدیمی‌ترها به سطل زباله Drive می‌روند)
@@ -157,24 +157,25 @@ function sideCounts_(reports, posByTg, jy, jm, cityId) {
 
 // ---------- خروجی اکسل واقعی (.xlsx) — بدون کتابخانه؛ فایل‌های XML با Utilities.zip بسته می‌شوند ----------
 // CSV در ویندوزِ فارسی همه ستون‌ها را در یک سلول می‌ریزد؛ xlsx همه‌جا درست باز می‌شود.
-// پنج برگه دقیقاً مثل فایل نمونه؛ هر گزارش بر اساس هشتگ «نوع کلاس/برنامه» در برگه خودش می‌رود.
+// شش برگه دقیقاً مثل فایل «نمونه گزارش۲» (عنوان و ترتیب ستون‌ها، رنگ سطر عنوان)؛ هر گزارش بر اساس «نوع کلاس/برنامه» در برگه خودش می‌رود.
 // هر ستون: [عنوان، عرض، فیلد]. فیلد خالی = این اطلاعات در فرم بات پرسیده نمی‌شود و ستون برای پرکردن دستی خالی می‌ماند.
-// sub = زیرشاخه (حضوری/مجازی توانمندسازی، نوع محتوای تولیدات) ؛ cplace = بخش خلاقانه + بستر انتشار.
+// «لینک مستندات» همه برگه‌ها = لینک پست کانال. فیلدها در excelSheets_ ساخته می‌شوند.
 var XL_SHEETS = [
-  { type: 'حضوری', name: 'سوادرسانه حضوری', cols: [['ردیف', 7, 'n'], ['تاریخ', 13, 'date'], ['نام ناحیه', 18, 'city'],
-    ['موضوع', 34, 'subject'], ['نام سخنران / مدرس', 22, 'teacher'], ['مدت (دقیقه)', 12, 'dur'], ['تعداد نفرات', 12, 'ppl'],
-    ['مکان برگزاری', 30, 'place'], ['لینک مستندات', 34, 'link']] },
-  { type: 'مجازی', name: 'سوادرسانه مجازی (لایو)', cols: [['ردیف', 7, 'n'], ['تاریخ', 13, 'date'], ['نام ناحیه', 18, 'city'],
-    ['موضوع', 34, 'subject'], ['نام سخنران / مدرس', 22, 'teacher'], ['مدت (دقیقه)', 12, 'dur'], ['تعداد نفرات', 12, 'ppl'],
-    ['بستر برگزاری', 30, 'place'], ['لینک مستندات', 34, 'link']] },
-  { type: 'توانمندسازی', name: 'توانمندسازی گردان', cols: [['ردیف', 7, 'n'], ['تاریخ', 13, 'date'], ['برگزار کننده', 18, 'city'],
-    ['موضوع', 34, 'subject'], ['نام سخنران / مدرس', 22, 'teacher'], ['مدت (دقیقه)', 12, 'dur'], ['تعداد نفرات', 12, 'ppl'],
-    ['مکان برگزاری', 30, 'place'], ['لینک مستندات', 34, 'link'], ['نوع کلاس', 16, 'sub']] },
-  { type: 'خلاقانه', name: 'سواد رسانه خلاقانه', cols: [['ردیف', 7, 'n'], ['تاریخ', 13, 'date'], ['ناحیه برگزار کننده', 18, 'city'],
-    ['موضوع', 34, 'subject'], ['تعداد نفرات / تعداد بازدید', 18, 'ppl'], ['بستر برگزاری', 30, 'cplace'], ['لینک مستندات', 34, 'link']] },
-  { type: 'تولیدات', name: 'تولیدات', cols: [['ردیف', 7, 'n'], ['تاریخ محتوای تولید شده', 16, 'date'], ['تولید کننده', 18, 'city'],
-    ['موضوع', 34, 'subject'], ['نام تولید کننده محتوا', 22, 'teacher'], ['نوع تولید محتوا', 16, 'sub'], ['تعداد صفحات', 12, ''],
-    ['لینک مستندات', 34, 'link']] }
+  { type: 'حضوری', name: 'سوادرسانه حضوری', color: 'FF0070C0', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
+    ['مخاطبین', 17, 'aud'], ['نام سخنران / مدرس', 22, 'teacher'], ['موضوع', 30, 'subject'], ['تعداد نفرات', 12, 'ppl'],
+    ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'type']] },
+  { type: 'مجازی', name: 'سوادرسانه مجازی (لایو)', color: 'FF00B050', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
+    ['مخاطبین', 15, 'aud'], ['نام سخنران / مدرس', 22, 'teacher'], ['موضوع', 30, 'subject'], ['تعداد نفرات', 12, 'ppl'],
+    ['بستر برگزاری', 18, 'place'], ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'online']] },
+  { type: 'توانمندسازی', name: 'توانمندسازی گردان', color: 'FF00B0F0', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['ناحیه', 15, 'city'],
+    ['برگزار کننده', 14, 'org'], ['نوع مخاطب', 11, 'kind'], ['مخاطبین', 30, 'aud'], ['موضوع', 30, 'subject'], ['نام سخنران / مدرس', 22, 'teacher'],
+    ['تعداد نفرات', 12, 'ppl'], ['لینک مستندات', 34, 'link'], ['نوع کلاس', 12, 'sub']] },
+  { type: 'خلاقانه', name: 'سواد رسانه خلاقانه', color: 'FF843C0C', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
+    ['مخاطبین', 16, 'aud'], ['موضوع', 30, 'subject'], ['بستر انتشار', 24, 'cpub'], ['لینک مستندات', 34, 'link']] },
+  { type: 'تولیدات', name: 'تولیدات', color: 'FF198381', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
+    ['نام تولید کننده', 22, 'teacher'], ['موضوع', 30, 'subject'], ['نوع تولید', 15, 'sub'], ['بستر انتشار', 13, 'pub'], ['لینک مستندات', 34, 'link']] },
+  { type: 'کنش مدرسان', name: 'کنش مدرسان', color: 'FF7030A0', cols: [['ردیف', 7, 'n'], ['تاریخ برگزاری', 14, 'date'], ['برگزار کننده', 17, 'city'],
+    ['نام سخنران / مدرس', 22, 'teacher'], ['موضوع', 30, 'subject'], ['کنش مدرس', 12, 'sub'], ['نوع کنش', 20, 'place'], ['لینک مستندات', 34, 'link']] }
 ];
 var EXCEL_SIDE_FA = { a: 'تجمیعی', s: 'خواهران', b: 'برادران' };
 function xmlEsc_(v) {
@@ -182,14 +183,20 @@ function xmlEsc_(v) {
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
-function colLetter_(i) { return String.fromCharCode(65 + i); } // ستون‌های A تا J
+function colLetter_(i) { return String.fromCharCode(65 + i); } // ستون‌های A تا Z
 // لینک پست کانال: کانال عمومی ← t.me/نام‌کاربری/شماره ، کانال خصوصی ← t.me/c/شناسه/شماره (فقط برای اعضای کانال باز می‌شود)
 function channelPostLink_(channelId, username, msgId) {
   if (!channelId || !msgId) return '';
   if (username) return 'https://t.me/' + String(username).replace(/^@/, '') + '/' + msgId;
   return 'https://t.me/c/' + String(channelId).replace(/^-100/, '') + '/' + msgId;
 }
-// گزارش‌ها ← پنج برگه (به ترتیب تاریخ برگزاری، بعد شهرستان، بعد شماره گزارش)
+// «مخاطبین» گزارش برای اکسل: فرم تازه ← همان ستون audience ؛ گزارش قدیمی ← «عموم» = عموم مردم (گردان ← خالی)
+function excelAudience_(r) {
+  var a = String(r.audience || '');
+  if (isV3_(r)) return a;
+  return a === 'عموم' || a === 'عموم مردم' ? 'عموم مردم' : '';
+}
+// گزارش‌ها ← شش برگه (به ترتیب تاریخ برگزاری، بعد شهرستان، بعد شماره گزارش)
 function excelSheets_(list, cities, channelId, username) {
   var cname = {};
   cities.forEach(function (c) { cname[num_(c.city_id)] = c.name; });
@@ -205,21 +212,24 @@ function excelSheets_(list, cities, channelId, username) {
   });
   return XL_SHEETS.map(function (def) {
     var rows = sorted.filter(function (r) { return String(r.class_type || '').replace(/^#/, '') === def.type; }).map(function (r, i) {
-      var ids = safeJsonArr_(cellToStr_(r.channel_message_ids));
+      var ids = safeJsonArr_(cellToStr_(r.channel_message_ids)), aud = excelAudience_(r), org = empowerOrgOf_(aud);
       var x = {
         n: i + 1, date: dateOf(r), city: cname[num_(r.city_id)] || '', subject: String(r.subject || ''),
-        teacher: String(r.instructor_name || ''), dur: num_(r.duration_min) || '', ppl: num_(r.participants) || '',
+        teacher: String(r.instructor_name || ''), ppl: num_(r.participants) || '', aud: aud, type: def.type,
         place: String(r.place || '').replace(/\s*[\r\n]+\s*/g, ' - '), link: channelPostLink_(channelId, username, ids[0]),
-        sub: subLabel_(r.class_sub) // حضوری/مجازیِ توانمندسازی ، نوع محتوای تولیدات
+        sub: subLabel_(r.class_sub), // حضوری/مجازیِ توانمندسازی ، نوع تولید ، کنش مدرس
+        org: EMPOWER_ORG_XL[org] || '', kind: EMPOWER_KIND[org] || '', pub: PRODUCT_PUBLISH
       };
-      x.cplace = x.sub ? x.sub + (x.place ? ' — ' + x.place : '') : x.place; // خلاقانه: «چاپ بنر — میدان امام»
+      x.online = x.place ? onlineClassKind_(r.place) : ''; // سامانه نسرا ← آفلاین ، بقیه ← آنلاین
+      x.cpub = isV3_(r) ? x.sub : (x.sub ? x.sub + (x.place ? ' — ' + x.place : '') : x.place); // خلاقانه: بستر انتشار (گزارش قدیمی: «چاپ بنر — میدان امام»)
       return def.cols.map(function (c) { return c[2] ? x[c[2]] : ''; });
     });
-    return { type: def.type, name: def.name, cols: def.cols, rows: rows };
+    return { type: def.type, name: def.name, color: def.color, cols: def.cols, rows: rows };
   });
 }
 // همه فایل‌های داخل بسته xlsx: چند برگه راست‌به‌چپ، سطر عنوان ثابت، ظاهر مثل فایل نمونه (قلم B Titr، عنوان طلایی، کادر نازک)، لینک قابل کلیک
 // sh.title (اختیاری): تیتر بزرگ در سطر اول (ادغام روی همه ستون‌ها)؛ سطر عنوان ستون‌ها و داده‌ها یک سطر پایین‌تر می‌روند
+// sh.color (اختیاری، مثل FF0070C0): رنگ سطر عنوان ستون‌ها با نوشته سفید (مثل برگه‌های فایل نمونه)؛ بدون آن ← طلایی
 function xlsxBook_(sheets) {
   var NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   var RNS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -229,11 +239,13 @@ function xlsxBook_(sheets) {
   function strCell(ref, v, style) {
     return '<c r="' + ref + '" s="' + style + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc_(v) + '</t></is></c>';
   }
-  var parts = [], overrides = [], wbSheets = [], wbRels = [], used = {};
+  var parts = [], overrides = [], wbSheets = [], wbRels = [], used = {}, colors = [];
+  sheets.forEach(function (sh) { if (/^[0-9A-F]{8}$/i.test(sh.color || '') && colors.indexOf(sh.color) === -1) colors.push(sh.color); });
   sheets.forEach(function (sh, si) {
     var n = si + 1, links = [], sd = [], top = sh.title ? 1 : 0, lastCol = colLetter_(sh.cols.length - 1);
+    var hs = colors.indexOf(sh.color) !== -1 ? 5 + colors.indexOf(sh.color) : 1; // سبک سطر عنوان
     if (top) sd.push('<row r="1" ht="36" customHeight="1">' + sh.cols.map(function (c, i) { return i ? '<c r="' + colLetter_(i) + '1" s="4"/>' : strCell('A1', sh.title, 4); }).join('') + '</row>');
-    sd.push('<row r="' + (top + 1) + '" ht="28.5" customHeight="1">' + sh.cols.map(function (c, i) { return strCell(colLetter_(i) + (top + 1), c[0], 1); }).join('') + '</row>');
+    sd.push('<row r="' + (top + 1) + '" ht="28.5" customHeight="1">' + sh.cols.map(function (c, i) { return strCell(colLetter_(i) + (top + 1), c[0], hs); }).join('') + '</row>');
     sh.rows.forEach(function (row, ri) {
       var rn = ri + 2 + top;
       sd.push('<row r="' + rn + '">' + row.map(function (v, ci) {
@@ -263,21 +275,24 @@ function xlsxBook_(sheets) {
   });
   var border = '<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>';
   var styles = head + '<styleSheet xmlns="' + NS + '">' +
-    '<fonts count="5"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font>' +
+    '<fonts count="6"><font><sz val="11"/><name val="Calibri"/><family val="2"/></font>' +
     '<font><sz val="14"/><name val="B Titr"/><charset val="178"/></font>' +
     '<font><sz val="10"/><name val="B Titr"/><charset val="178"/></font>' +
     '<font><u/><sz val="11"/><color rgb="FF0563C1"/><name val="Calibri"/><family val="2"/></font>' +
-    '<font><b/><sz val="16"/><name val="B Titr"/><charset val="178"/></font></fonts>' +
-    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+    '<font><b/><sz val="16"/><name val="B Titr"/><charset val="178"/></font>' +
+    '<font><sz val="12"/><color rgb="FFFFFFFF"/><name val="B Titr"/><charset val="178"/></font></fonts>' +
+    '<fills count="' + (4 + colors.length) + '"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFD966"/><bgColor indexed="64"/></patternFill></fill>' +
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF2F2F2"/><bgColor indexed="64"/></patternFill></fill>' +
+    colors.map(function (c) { return '<fill><patternFill patternType="solid"><fgColor rgb="' + c.toUpperCase() + '"/><bgColor indexed="64"/></patternFill></fill>'; }).join('') + '</fills>' +
     '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' + border + '</borders>' +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<cellXfs count="' + (5 + colors.length) + '"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>' +
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>' +
     '<xf numFmtId="0" fontId="3" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
-    '<xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf></cellXfs>' +
+    '<xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" readingOrder="2"/></xf>' +
+    colors.map(function (c, i) { return '<xf numFmtId="0" fontId="5" fillId="' + (4 + i) + '" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1" readingOrder="2"/></xf>'; }).join('') + '</cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   var stylesId = sheets.length + 1;
   return [
@@ -352,7 +367,7 @@ function sendExcel_(chatId, jy, jm, cityId, side) {
   return tgSendDocument_(chatId, blob, '📥 گزارش ' + periodName_(jy, jm) + ' — ' + scope +
     '\n🗓 برنامه‌های ' + periodRangeText_(jy, jm) + ' (بر اساس تاریخ برگزاری)' +
     '\nجمع: ' + list.length + ' گزارش تاییدشده — ' + per.join('، ') + note +
-    '\n(فایل Excel با ۵ برگه؛ روی لینک‌ها بزنید تا پست کانال باز شود)');
+    '\n(فایل Excel با ' + faNum_(sheets.length) + ' برگه؛ روی لینک‌ها بزنید تا پست کانال باز شود)');
 }
 
 // ---------- خروجی اکسل کاربران هر نقش (پنل ← 👤 کاربران ← 📥 خروجی اکسل) ----------
@@ -624,12 +639,12 @@ function fillCardBranches_() {
 
 // ---------- 👨‍🏫 مدرسان فعال (پنل ← مدرسان ← 📊 مدرسان فعال ← بازه ← ناحیه) ----------
 // بازه = ماه جاری (۲۱ تا ۲۰) و ماه‌های قبل از آن: ۱، ۳، ۶ یا ۱۲ دوره ماهانه ؛ ملاک = تاریخ برگزاری / تولید
-// فعالیت = هر گزارش تاییدشده‌ای که این شخص مدرس آن (حضوری، مجازی، توانمندسازی) یا تولید کننده آن (تولیدات) است.
+// فعالیت = هر گزارش تاییدشده‌ای که این شخص مدرس آن (حضوری، مجازی، توانمندسازی)، تولید کننده آن (تولیدات) یا صاحب کنش آن (کنش مدرسان) است.
 // مدرس فعال = جمع فعالیت‌ها در بازه دست‌کم برابر تعداد ماه‌های بازه (۱ ماهه ← ۱ ، ۳ ماهه ← ۳ ، ۶ ماهه ← ۶ ، یک ساله ← ۱۲).
 var ACTIVE_SPANS = [1, 3, 6, 12];
 var ACTIVE_SPAN_FA = { 1: 'یک ماهه', 3: '۳ ماهه', 6: '۶ ماهه', 12: 'یک ساله' };
-var ACTIVE_KIND = { 'حضوری': 'c', 'مجازی': 'c', 'توانمندسازی': 'c', 'تولیدات': 'p' }; // c = کلاس/نشست ، p = تولید محتوا
-var ACTIVE_COLS = [['ردیف', 7], ['ناحیه', 18], ['نام مدرس / تولید کننده', 28], ['وضعیت', 12], ['جمع فعالیت', 11], ['کلاس / نشست', 11], ['تولید محتوا', 11]];
+var ACTIVE_KIND = { 'حضوری': 'c', 'مجازی': 'c', 'توانمندسازی': 'c', 'تولیدات': 'p', 'کنش مدرسان': 'k' }; // c = کلاس/نشست ، p = تولید محتوا ، k = کنش مدرس
+var ACTIVE_COLS = [['ردیف', 7], ['ناحیه', 18], ['نام مدرس / تولید کننده', 28], ['وضعیت', 12], ['جمع فعالیت', 11], ['کلاس / نشست', 11], ['تولید محتوا', 11], ['کنش مدرس', 11]];
 var ACTIVE_SUM_COLS = [['ردیف', 7], ['ناحیه', 20], ['تعداد مدرسان', 13], ['مدرسان فعال', 13], ['غیرفعال', 11], ['جمع فعالیت', 12]];
 // دوره‌های ماهانه بازه، قدیمی‌ترین اول ؛ آخرین = دوره جاری
 function activeSpan_(months) {
@@ -650,7 +665,7 @@ function teacherActivity_(reports, instructors, S) {
     byNorm[num_(t.city_id) + '|' + String(t.name_norm || normCmp_(t.name))] = t;
   });
   function entry(cid, key, name, disabled) {
-    if (!idx[key]) { idx[key] = { key: key, name: name, disabled: !!disabled, total: 0, c: 0, p: 0, per: {}, active: false }; (out[cid] = out[cid] || []).push(idx[key]); }
+    if (!idx[key]) { idx[key] = { key: key, name: name, disabled: !!disabled, total: 0, c: 0, p: 0, k: 0, per: {}, active: false }; (out[cid] = out[cid] || []).push(idx[key]); }
     return idx[key];
   }
   instructors.forEach(function (t) { if (String(t.is_active) !== '0') entry(num_(t.city_id), 'i' + num_(t.instructor_id), String(t.name)); });
@@ -674,10 +689,11 @@ function activeLine_(e, i) {
   var parts = [];
   if (e.c) parts.push(e.c + ' کلاس/نشست');
   if (e.p) parts.push(e.p + ' تولید محتوا');
+  if (e.k) parts.push(e.k + ' کنش مدرس');
   return (i + 1) + '. ' + (e.disabled ? '🚫 ' : '') + e.name + ' — ' + (e.total ? e.total + ' فعالیت (' + parts.join('، ') + ')' : 'بدون فعالیت');
 }
 function activeHead_(S) {
-  return ['🗓 بازه ' + S.fa + ': ' + S.range, '✅ معیار: دست‌کم ' + S.need + ' فعالیت (کلاس، نشست یا تولید محتوا) در این بازه — فقط گزارش‌های تاییدشده',
+  return ['🗓 بازه ' + S.fa + ': ' + S.range, '✅ معیار: دست‌کم ' + S.need + ' فعالیت (کلاس، نشست، تولید محتوا یا کنش مدرس) در این بازه — فقط گزارش‌های تاییدشده',
     '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'];
 }
 function activeCityText_(list, cityName, S) {
@@ -701,7 +717,7 @@ function activeSheets_(res, cities, S, cityId) {
     list.forEach(function (e) {
       if (e.active) act++;
       tot += e.total;
-      rows.push([rows.length + 1, c.name, e.name, (e.active ? 'فعال' : 'غیرفعال') + (e.disabled ? ' (حذف از فرم)' : ''), e.total, e.c, e.p]
+      rows.push([rows.length + 1, c.name, e.name, (e.active ? 'فعال' : 'غیرفعال') + (e.disabled ? ' (حذف از فرم)' : ''), e.total, e.c, e.p, e.k]
         .concat(S.periods.map(function (p) { return e.per[p.jy * 100 + p.jm] || 0; })));
     });
     sum.push([k + 1, c.name, list.length, act, list.length - act, tot]);

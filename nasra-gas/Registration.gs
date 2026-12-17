@@ -204,7 +204,7 @@ var MY_SIDES = ['b', 's', 'a'];
 var SIDE_FA = { b: 'برادران', s: 'خواهران', a: 'تجمیعی' };
 var SIDE_BTN = { b: '👨 برادران', s: '👩 خواهران', a: '👥 تجمیعی' };
 var SIDE_ROLES_FA = { b: 'فرمانده گردان برادر و مسئول نسرا برادر', s: 'فرمانده گردان خواهر و مسئول نسرا خواهر', a: 'فرمانده گردان و مسئول نسرا (برادر و خواهر)' };
-var PRODUCT_ROWS = [['#پوستر', 'پوستر'], ['#اینفوگرافیک', 'اینفوگرافیک'], ['#کلیپ', 'کلیپ'], ['#اسلاید', 'اسلاید'], ['#صفحه_word', 'صفحه word'], ['#موشن_گرافیک', 'موشن گرافیک']];
+// سطرهای «بخش تولیدات» و «کنش مدرسان» از Caption.gs (CLASS_SUBS) خوانده می‌شود؛ نوع محتوای قدیمی (اسلاید، صفحه word…) ← «سایر»
 
 function menuMyReports_(msg) {
   var u = denyEmployee_(msg.chat.id, msg.from.id);
@@ -350,7 +350,7 @@ function handleMembersCb_(cb, s, data) {
 function inMySide_(reportSide, side) { return side === 'a' ? (reportSide === 'b' || reportSide === 's') : reportSide === side; }
 // آمار یک ناحیه، یک دوره، یک بخش + کیفیت گزارشات همان بخش
 function sideReportStats_(reports, posByTg, cityId, jy, jm, side) {
-  var st = { 'حضوری': { n: 0, p: 0 }, 'مجازی': { n: 0, p: 0 }, 'توانمندسازی': { n: 0, p: 0 }, 'خلاقانه': { n: 0, p: 0 }, products: {}, pending: 0, unscored: 0 };
+  var st = { 'حضوری': { n: 0, p: 0 }, 'مجازی': { n: 0, p: 0 }, 'توانمندسازی': { n: 0, p: 0 }, 'خلاقانه': { n: 0, p: 0 }, products: {}, acts: {}, pending: 0, unscored: 0 };
   function mine(r) { return num_(r.city_id) === num_(cityId) && inMySide_(reportSide_(r, posByTg), side); }
   reports.forEach(function (r) {
     if (!mine(r) || !inPeriod_(r, jy, jm)) return;
@@ -359,10 +359,9 @@ function sideReportStats_(reports, posByTg, cityId, jy, jm, side) {
     if (!(num_(r.score) >= 1)) st.unscored++;
     if (r.status !== 'approved') return; // ردشده فقط در میانگین کیفیت حساب می‌شود
     var type = String(r.class_type || '').replace(/^#/, '');
-    if (type === 'تولیدات') {
-      var known = PRODUCT_ROWS.some(function (x) { return x[0] === String(r.class_sub || ''); });
-      var key = known ? String(r.class_sub) : 'other';
-      st.products[key] = (st.products[key] || 0) + 1;
+    if (type === 'تولیدات' || type === 'کنش مدرسان') {
+      var bag = type === 'تولیدات' ? st.products : st.acts, key = validSub_(type, r.class_sub) ? String(r.class_sub) : 'other';
+      bag[key] = (bag[key] || 0) + 1;
       return;
     }
     if (!st[type]) return;
@@ -386,13 +385,15 @@ function myReportText_(reports, posByTg, cityId, cityName, jy, jm, side) {
     cls('💪 توانمندسازی گردان:', st['توانمندسازی']),
     ['🎨 سواد رسانه خلاقانه:', 'تعداد نفرات آموزش داده شده: ' + st['خلاقانه'].p, ''],
     ['🎞 بخش تولیدات:'],
-    PRODUCT_ROWS.map(function (x) { return x[1] + ': ' + (st.products[x[0]] || 0); })
+    CLASS_SUBS['تولیدات'].map(function (x) { return subLabel_(x) + ': ' + (st.products[x] || 0); })
   );
   if (st.products.other) L.push('سایر: ' + st.products.other);
+  L.push('', '🎓 کنش مدرسان:');
+  CLASS_SUBS['کنش مدرسان'].forEach(function (x) { L.push(subLabel_(x) + ': ' + (st.acts[x] || 0)); });
   L.push('');
   if (q.scored) {
     L.push('⭐️ کیفیت گزارشات: ' + q.score + ' از 5',
-      '(میانگین امتیاز ' + q.avg + ' × ' + q.cover + ' بخش کارشده از 5 ÷ 5 — ردشده‌ها هم در میانگین هستند)');
+      '(میانگین امتیاز ' + q.avg + ' × ' + q.cover + ' بخش کارشده از ' + CFG.SCORE_TYPES.length + ' ÷ ' + CFG.SCORE_TYPES.length + ' — ردشده‌ها هم در میانگین هستند)');
   } else L.push('⭐️ کیفیت گزارشات: هنوز هیچ گزارشی امتیاز نگرفته است');
   if (st.unscored && q.scored) L.push('⚠️ ' + st.unscored + ' گزارش هنوز امتیاز نگرفته (در کیفیت حساب نشده)');
   if (st.pending) L.push('⏳ در انتظار بررسی (هنوز حساب نشده): ' + st.pending);

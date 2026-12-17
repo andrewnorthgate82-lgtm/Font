@@ -49,32 +49,23 @@ function mediaStatusText_(items) {
 function stepOf_(session) { return String(session.state || '').replace('form:', ''); }
 
 
-// گزینه‌های «بستر» برای همین گزارش (کلاس مجازی ← پلتفرم‌ها، انتشار شبکه اجتماعی ← شبکه‌ها، بقیه خلاقانه ← فقط نوشتنی)
-function platformOptions_(d) {
-  if (isOnlineClass_(d.class_type, d.class_sub)) return ONLINE_PLATFORMS;
-  if (d.class_type === 'خلاقانه' && d.class_sub === CLASS_SUBS['خلاقانه'][0]) return SOCIAL_PLATFORMS;
-  return [];
-}
-function platformPrompt_(d) {
-  if (isOnlineClass_(d.class_type, d.class_sub)) return TXT.ASK_PLATFORM_ONLINE;
-  return platformOptions_(d).length ? TXT.ASK_PLATFORM_SOCIAL : TXT.ASK_PLATFORM_CREATIVE;
-}
 // بخش‌هایی که به «نوع» بستگی دارند؛ با عوض شدن نوع پاک می‌شوند تا دوباره (و درست) پرسیده شوند
+// (گزینه‌های بستر، مخاطبین و نوع کنش در Caption.gs: platformOptions_ ، audienceOptions_ ، actOptions_)
 function resetTypeFields_(d) {
   ['class_sub', 'operation_name', 'event_year', 'event_month', 'event_day', 'event_time', 'hour', 'duration_min',
     'participants', 'audience', 'place', 'link', 'tmpY', 'tmpM'].forEach(function (k) { delete d[k]; });
 }
 // تولیدات قدم تاریخ ندارد: تاریخ = روز ارسال (برای دوره گزارش، ماه کپشن و فایل اکسل)
-// نوع مخاطبین پرسیده نمی‌شود: توانمندسازی ← گردان ، حضوری و مجازی ← عموم
+// «مخاطبین» حضوری/مجازی/تولیدات/خلاقانه = انتخاب قدم ۲ ؛ توانمندسازی = انتخاب قدم ۳ ؛ کنش مدرسان ← خالی
 function fillAutoFields_(d) {
-  if (d.class_type) d.audience = audienceFor_(d.class_type);
+  if (d.class_type && (PUBLIC_AUDIENCES.indexOf(targetOf_(d)) !== -1 || targetOf_(d) === 'کنش مدرسان')) d.audience = audienceOf_(d);
   if (d.class_type && formFlow_(d).indexOf('date') === -1 && !(num_(d.event_year) > 0)) {
     var t = todayJalali_();
     d.event_year = t.jy; d.event_month = t.jm; d.event_day = t.jd;
   }
 }
-// قدم ۲: «گردان» (← توانمندسازی) یا «عموم» (← حضوری، مجازی، خلاقانه، تولیدات)
-function targetRows_() { return [TARGETS.map(function (t, idx) { return btn_(t, 'ag:' + idx); })]; }
+// قدم ۲: عموم مردم / ستاد ناحیه / حوزه و پایگاه / تجمعات میادین / کنش مدرسان
+function targetRows_() { return rowsOf_(TARGETS, 'ag:', 2); }
 function rowsOf_(labels, prefix, perRow) {
   var rows = [], row = [];
   labels.forEach(function (l, i) { row.push(btn_(l, prefix + i)); if (row.length === perRow) { rows.push(row); row = []; } });
@@ -96,11 +87,16 @@ function showStep_(chatId, tg, s, step, editId) {
   if (step === 'target') {
     text = TXT.ASK_TARGET; rows = targetRows_();
   } else if (step === 'class') {
-    text = TXT.ASK_CLASS; rows = rowsOf_(PUBLIC_TYPES, 'cu:', 2);
+    var tg2 = targetOf_(d);
+    text = (tg2 === 'تجمعات میادین' ? 'مخاطب: ' + tag_(tg2) + '\n' : '') + TXT.ASK_CLASS; rows = rowsOf_(TARGET_TYPES[tg2] || [], 'cu:', 2);
+  } else if (step === 'aud') {
+    text = TXT.ASK_EMPOWER_AUD; rows = audienceOptions_(d).map(function (a, idx) { return [btn_(a, 'au:' + idx)]; });
   } else if (step === 'sub') {
     var subs = (CLASS_SUBS[type] || []).map(subLabel_);
-    text = type === 'توانمندسازی' ? TXT.ASK_SUB_EMPOWER : type === 'تولیدات' ? TXT.ASK_SUB_PRODUCT : TXT.ASK_SUB_CREATIVE;
+    text = type === 'توانمندسازی' ? TXT.ASK_SUB_EMPOWER : type === 'تولیدات' ? TXT.ASK_SUB_PRODUCT : type === 'کنش مدرسان' ? TXT.ASK_SUB_ACT : TXT.ASK_SUB_CREATIVE;
     rows = rowsOf_(subs, 'sb:', 2);
+  } else if (step === 'act') {
+    text = 'کنش مدرس: ' + d.class_sub + '\n' + TXT.ASK_ACT; rows = rowsOf_(actOptions_(d), 'ak:', 2);
   } else if (step === 'operation') {
     text = TXT.ASK_OPERATION; rows = [[btn_('ندارد', 'op0')]];
   } else if (step === 'subject') {
@@ -118,7 +114,7 @@ function showStep_(chatId, tg, s, step, editId) {
   } else if (step === 'teacherNew') {
     text = type === 'تولیدات' ? TXT.ASK_PRODUCER_NEW : TXT.ASK_TEACHER_NEW; rows = [];
   } else if (step === 'date') {
-    text = type === 'خلاقانه' ? TXT.ASK_DATE_PUBLISH : TXT.ASK_DATE;
+    text = type === 'خلاقانه' ? TXT.ASK_DATE_PUBLISH : type === 'کنش مدرسان' ? TXT.ASK_DATE_ACT : TXT.ASK_DATE;
     rows = [[btn_('امروز', 'dq:0'), btn_('دیروز', 'dq:-1'), btn_('۲ روز پیش', 'dq:-2')], [btn_('📅 تاریخ دیگر', 'dc')]];
   } else if (step === 'year') {
     text = TXT.ASK_YEAR; rows = []; var r3 = [], cur = todayJalali_().jy;
@@ -149,7 +145,7 @@ function showStep_(chatId, tg, s, step, editId) {
   } else if (step === 'place') {
     text = TXT.ASK_PLACE; rows = [];
   } else if (step === 'platform') {
-    text = platformPrompt_(d); rows = rowsOf_(platformOptions_(d), 'pf:', 3);
+    text = TXT.ASK_PLATFORM_ONLINE; rows = rowsOf_(platformOptions_(d), 'pf:', 3);
   } else if (step === 'link') {
     text = type === 'خلاقانه' ? TXT.ASK_LINK_CREATIVE : TXT.ASK_LINK_ONLINE; rows = [[btn_('ندارد', 'lk0')]];
   }
@@ -191,7 +187,7 @@ function showPreview_(chatId, tg, s) {
   var caption = captionFromData_(d, city ? city.hashtag : '', todayJalaliStr_()); // پیش‌نمایش: تاریخ درج = امروز
   if (caption.length > CFG.CAPTION_LIMIT) {
     tgSend_(chatId, '⚠️ متن کپشن از حد مجاز تلگرام (' + CFG.CAPTION_LIMIT + ' حرف) بلندتر شده است (' +
-      caption.length + ' حرف).\nلطفاً «موضوع» یا «بستر / مکان» را کوتاه‌تر کنید.', editFieldsKb_(d));
+      caption.length + ' حرف).\nلطفاً «موضوع» یا «مکان» را کوتاه‌تر کنید.', editFieldsKb_(d));
     return;
   }
   tgSendAlbum_(chatId, d.photos, caption);
@@ -282,8 +278,8 @@ function handleFormText_(msg, s) {
     if (n === null || n < 1 || n > MAX_VIEWS) { tgSend_(chatId, TXT.VIEWS_BAD); return; }
     d.participants = n; saveSession_(chatId, tg, s);
     goNext_(chatId, tg, s, 'views', 0);
-  } else if (step === 'place' || step === 'platform') {
-    if (!raw) { tgSend_(chatId, step === 'place' ? TXT.ASK_PLACE : platformPrompt_(d)); return; }
+  } else if (step === 'place') {
+    if (!raw) { tgSend_(chatId, TXT.ASK_PLACE); return; }
     d.place = raw; saveSession_(chatId, tg, s);
     goNext_(chatId, tg, s, step, 0);
   } else if (step === 'link') {
@@ -293,7 +289,7 @@ function handleFormText_(msg, s) {
     goNext_(chatId, tg, s, 'link', 0);
   } else if (step === 'photos') {
     tgSend_(chatId, 'عکس، ویدیو یا فایل را بفرستید یا روی «✅ پایان ارسال» بزنید.');
-  } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، زیرشاخه، مدرس، تاریخ، ساعت، مدت، پیش‌نمایش
+  } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، مخاطبین، زیرشاخه، نوع کنش، مدرس، تاریخ، ساعت، مدت، بستر، پیش‌نمایش
     tgSend_(chatId, 'لطفاً در این قدم از دکمه‌ها استفاده کنید 🙏');
   }
 }
@@ -345,28 +341,45 @@ function handleFormCb_(cb, s, data) {
     saveSession_(chatId, tg, s);
     return;
   }
-  if (p === 'ag') { // نوع مخاطب: گردان ← نوع کلاس خودکار «توانمندسازی» ؛ عموم ← انتخاب نوع کلاس
-    var ag = /^\d+$/.test(String(v)) ? TARGETS[num_(v)] : null;
+  function pick(list) { return /^\d+$/.test(String(v)) ? list[num_(v)] : undefined; }
+  if (p === 'ag') { // نوع مخاطب ← نوع‌های قدم ۳ (ستاد ناحیه / حوزه و پایگاه ← توانمندسازی خودکار ، کنش مدرسان ← خودکار)
+    var ag = pick(TARGETS);
     if (step !== 'target' || !ag) { stale(); return; }
-    if (ag !== targetOf_(d)) { resetTypeFields_(d); delete d.class_type; } // مخاطب عوض شد: نوع و بخش‌های وابسته دوباره پرسیده می‌شوند
+    var types = TARGET_TYPES[ag];
+    if (ag !== targetOf_(d)) { // مخاطب عوض شد: نوعِ ناسازگار و بخش‌های وابسته‌اش دوباره پرسیده می‌شوند؛ بقیه حفظ می‌شود
+      if (types.indexOf(String(d.class_type || '')) === -1) { resetTypeFields_(d); delete d.class_type; }
+      else if (EMPOWER_AUDIENCES[ag] && EMPOWER_AUDIENCES[ag].indexOf(String(d.audience || '')) === -1) delete d.audience;
+    }
     d.target = ag;
-    if (ag === 'گردان') d.class_type = 'توانمندسازی';
-    saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, ag === 'گردان' ? 'نوع کلاس: #توانمندسازی' : ag);
+    if (types.length === 1) d.class_type = types[0];
+    saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, types.length === 1 ? 'نوع کلاس: ' + tag_(types[0]) : ag);
     goNext_(chatId, tg, s, 'target', mid); return;
   }
-  if (p === 'cu') { // نوع کلاس برای «عموم»
-    var nt = /^\d+$/.test(String(v)) ? PUBLIC_TYPES[num_(v)] : null;
-    if (step !== 'class' || !nt || targetOf_(d) !== 'عموم') { stale(); return; }
+  if (p === 'cu') { // نوع کلاس (عموم مردم: ۴ نوع ، تجمعات میادین: حضوری / خلاقانه)
+    var tl = TARGET_TYPES[targetOf_(d)] || [], nt = pick(tl);
+    if (step !== 'class' || !nt || tl.length < 2) { stale(); return; }
     if (nt !== d.class_type) resetTypeFields_(d); // نوع عوض شد: بخش‌های وابسته به نوع دوباره پرسیده می‌شوند
     d.class_type = nt; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id);
     goNext_(chatId, tg, s, 'class', mid); return;
   }
+  if (p === 'au') { // مخاطبین توانمندسازی
+    var au = pick(audienceOptions_(d));
+    if (step !== 'aud' || !au) { stale(); return; }
+    d.audience = au; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, cut_(au, 150));
+    goNext_(chatId, tg, s, 'aud', mid); return;
+  }
   if (p === 'sb') {
-    var subs = CLASS_SUBS[d.class_type] || [], sub = /^\d+$/.test(String(v)) ? subs[num_(v)] : null;
+    var sub = pick(CLASS_SUBS[d.class_type] || []);
     if (step !== 'sub' || !sub) { stale(); return; }
-    if (d.class_type === 'توانمندسازی' && sub !== d.class_sub) { delete d.operation_name; delete d.place; delete d.link; } // حضوری ↔ مجازی
+    if (sub !== d.class_sub && (d.class_type === 'توانمندسازی' || d.class_type === 'کنش مدرسان')) { delete d.place; delete d.link; } // حضوری ↔ مجازی ، تبلیغ ↔ پژوهش
     d.class_sub = sub; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, subLabel_(sub));
     goNext_(chatId, tg, s, 'sub', mid); return;
+  }
+  if (p === 'ak') { // نوع کنش (در ستون place)
+    var ak = pick(actOptions_(d));
+    if (step !== 'act' || !ak) { stale(); return; }
+    d.place = ak; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, ak);
+    goNext_(chatId, tg, s, 'act', mid); return;
   }
   if (data === 'op0') {
     if (step !== 'operation') { stale(); return; }
@@ -413,7 +426,7 @@ function handleFormCb_(cb, s, data) {
   }
   if (p === 'du') { if (step !== 'duration') { stale(); return; } d.duration_min = num_(v); saveSession_(chatId, tg, s); tgAnswerCb_(cb.id); goNext_(chatId, tg, s, 'duration', mid); return; }
   if (p === 'pf') {
-    var pf = /^\d+$/.test(String(v)) ? platformOptions_(d)[num_(v)] : null;
+    var pf = pick(platformOptions_(d));
     if (step !== 'platform' || !pf) { stale(); return; }
     d.place = pf; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, pf); goNext_(chatId, tg, s, 'platform', mid); return;
   }
@@ -456,7 +469,7 @@ function submitReport_(cb, s, u) {
   if (firstMissing_(d)) { tgAnswerCb_(cb.id); showPreview_(chatId, tg, s); return; }
   var city = getCityById_(u.city_id);
   var caption = captionFromData_(d, city ? city.hashtag : '', todayJalaliStr_());
-  if (caption.length > CFG.CAPTION_LIMIT) { tgAnswerCb_(cb.id, 'کپشن بلندتر از حد مجاز است؛ موضوع یا بستر / مکان را کوتاه کنید.', true); return; }
+  if (caption.length > CFG.CAPTION_LIMIT) { tgAnswerCb_(cb.id, 'کپشن بلندتر از حد مجاز است؛ موضوع یا مکان را کوتاه کنید.', true); return; }
   tgAnswerCb_(cb.id, 'در حال ارسال برای بررسی…');
   var flow = formFlow_(d);
   function has(x) { return flow.indexOf(x) !== -1; }
@@ -471,7 +484,7 @@ function submitReport_(cb, s, u) {
     event_year: d.event_year, event_month: d.event_month, event_day: d.event_day,
     event_time: has('hour') ? d.event_time : '', duration_min: has('duration') ? d.duration_min : '',
     participants: has('participants') || has('views') ? d.participants : '',
-    audience: audienceFor_(d.class_type), place: has('place') || has('platform') ? d.place : '',
+    audience: audienceOf_(d), place: has('place') || has('platform') || has('act') ? d.place : '', // کنش مدرسان: place = نوع کنش
     link: has('link') ? d.link || '' : '', form_v: FORM_VERSION,
     publish_jalali: '', published_caption: '', channel_message_ids: '[]',
     review_chat_id: '', review_album_ids: '[]', review_info_id: '',
@@ -507,8 +520,8 @@ function submitReport_(cb, s, u) {
   });
 }
 
-// اصلاح و ارسال مجدد — فرم با داده‌های قبلی باز می‌شود (نه از صفر). گزارش قدیمی (پیش از کپشن‌های جداگانه) با فرم تازه
-// باز می‌شود و بخش‌های تازه‌اش (مثلاً زیرشاخه یا لینک) پرسیده می‌شود.
+// اصلاح و ارسال مجدد — فرم با داده‌های قبلی باز می‌شود (نه از صفر). گزارش قدیمی (پیش از نسخه ۸) با فرم تازه
+// باز می‌شود و فقط بخش‌های تازه یا ناسازگارش (مثلاً نوع مخاطب، بستر یا زیرشاخه) پرسیده می‌شود.
 function handleResubmitCb_(cb, session, data) {
   var chatId = cb.message.chat.id, tg = cb.from.id;
   var u = getUserByTg_(tg);
@@ -541,7 +554,13 @@ function formDataFromReport_(r) {
     audience: String(r.audience || ''), place: String(r.place || '')
   };
   if (r.class_sub) data.class_sub = String(r.class_sub);
-  if (v2) data.link = String(r.link || ''); // گزارش قدیمی لینک نداشت ← پرسیده می‌شود
+  if (v2) data.link = String(r.link || ''); // گزارش خیلی قدیمی لینک نداشت ← پرسیده می‌شود
+  if (!isV3_(r)) { // گزارش پیش از نسخه ۸: «عموم» یا نوعی که فقط یک مخاطب دارد ← «عموم مردم» ؛ بقیه (مثل «گردان») ← نوع مخاطب دوباره پرسیده می‌شود
+    var ao = audienceOptions_(data);
+    if (data.audience === 'عموم' || (ao.length === 1 && ao[0] === 'عموم مردم')) data.audience = 'عموم مردم';
+  }
+  data.target = targetOf_(data);
+  if (!data.target) delete data.target;
   return data;
 }
 

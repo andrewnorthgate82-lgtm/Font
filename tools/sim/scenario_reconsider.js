@@ -23,7 +23,7 @@ function lastInfo(calls, id) { return calls.filter(c => (c.method === 'editMessa
 const kbOf = c => c && c.p.reply_markup ? c.p.reply_markup.inline_keyboard.flat().map(b => b.callback_data) : [];
 function submit(t) {
   delete env.cache.rl_700; C.clearSession_(700, 700); msg('📝 ارسال گزارش');
-  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ag:1'); cb('cu:3'); cb('sb:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + t);
+  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ag:0'); cb('cu:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + t); cb('sb:2');
   cb('ps');
   return Math.max(...C.readTable_('Reports').map(r => +r.report_id));
 }

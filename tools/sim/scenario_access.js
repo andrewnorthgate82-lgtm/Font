@@ -25,7 +25,7 @@ const errs = () => env.sheets.Logs.data.filter(r => r[1] === 'error').map(r => r
 const lastRid = () => Math.max(...C.readTable_('Reports').map(r => +r.report_id));
 function fill(tg, t) {
   delete env.cache['rl_' + tg]; C.clearSession_(tg, tg); msg(tg, '📝 ارسال گزارش');
-  msg(tg, null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd', tg); cb('ag:1', tg); cb('cu:3', tg); cb('sb:2', tg); cb('tn', tg); msg(tg, 'حامد کمال'); msg(tg, 'موضوع ' + t);
+  msg(tg, null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd', tg); cb('ag:0', tg); cb('cu:2', tg); cb('tn', tg); msg(tg, 'حامد کمال'); msg(tg, 'موضوع ' + t); cb('sb:2', tg);
 }
 
 // ---------- پنل ----------
@@ -88,7 +88,7 @@ ok(sent.length === 1 && sent[0].p.reply_markup.keyboard, 'پیام رسید + م
 
 // ---------- /status ----------
 calls = msg(500, '/status');
-ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۷/.test(texts(calls)), '/status: سطر قفل و نسخه');
+ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۸/.test(texts(calls)), '/status: سطر قفل و نسخه');
 
 // ---------- باز شدن خودکار ----------
 const L = JSON.parse(C.getSetting_('submit_lock')); L.until = today; C.setSetting_('submit_lock', JSON.stringify(L), '');

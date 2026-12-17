@@ -67,9 +67,9 @@ n = env.tgCalls.length; msg(null, { photo: [{ file_id: 'Z', file_unique_id: 'uZ'
 ok(/فقط در قدم ۱/.test(textsTo(since(n), 700)) && st().data.photos.length === 5, 'عکس در قدم‌های بعد ← راهنما');
 
 // ---------- تولیدات ----------
-cb('ag:1'); cb('cu:3'); cb('sb:2');
+cb('ag:0'); cb('cu:2');
 const te = env.tgCalls.filter(c => c.p.chat_id == 700 && c.p.reply_markup && c.p.reply_markup.inline_keyboard).pop().p.reply_markup.inline_keyboard.flat().find(b => /حامد کمال/.test(b.text)).callback_data;
-cb(te); n = env.tgCalls.length; msg('سواد رسانه');
+cb(te); msg('سواد رسانه'); n = env.tgCalls.length; cb('sb:0'); // کلیپ
 ok(st().state === 'form:preview', 'پیش‌نمایش');
 let pv = sendCalls(since(n), 700);
 ok(pv.map(c => c.method + (c.p.media ? ':' + c.p.media.map(m => m.type).join('+') : '')).join(',') === 'sendMediaGroup:photo+video,sendMediaGroup:document+document,sendVoice', 'پیش‌نمایش: ' + pv.map(c => c.method + (c.p.media ? ':' + c.p.media.map(m => m.type).join('+') : '')).join(','));

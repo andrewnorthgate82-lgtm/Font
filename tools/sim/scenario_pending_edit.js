@@ -22,7 +22,7 @@ const R = rid => C.getReport_(rid);
 const editOf = (calls, chat, id) => calls.filter(c => (c.method === 'editMessageText' || c.method === 'editMessageReplyMarkup') && c.p.chat_id == chat && c.p.message_id === id).pop();
 function fill(t) {
   delete env.cache.rl_700; C.clearSession_(700, 700); msg('📝 ارسال گزارش');
-  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ag:1'); cb('cu:3'); cb('sb:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + t);
+  msg(null, { photo: [{ file_id: 'f' + mid, file_unique_id: 'u' + mid }] }); cb('pd'); cb('ag:0'); cb('cu:2'); cb('tn'); msg('حامد کمال'); msg('موضوع ' + t); cb('sb:2');
 }
 const lastRid = () => Math.max(...C.readTable_('Reports').map(r => +r.report_id));
 

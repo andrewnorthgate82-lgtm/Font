@@ -3,7 +3,7 @@
 // آمار ماهانه شهرستان‌ها، کاربران (فعال/غیرفعال و تغییر شهرستان)، مدرسان (افزودن/تغییر نام/غیرفعال)
 // و ادمین‌ها (فقط سوپرادمین: افزودن/حذف دسترسی).
 // فاز ۳ (همراه Automation.gs): پیام همگانی و «بکاپ و کارهای خودکار» (فقط سوپرادمین) + فایل اکسل ماهانه (همه ادمین‌ها).
-// فاز ۴: آمار و اکسل بر اساس دوره ۲۱ تا ۲۰؛ اکسل پنج‌برگه‌ای برای یک شهرستان (خواهر/برادر/تجمیعی) یا همه؛ تعیین نقش کاربر.
+// فاز ۴: آمار و اکسل بر اساس دوره ۲۱ تا ۲۰؛ اکسل شش‌برگه‌ای (هر بخش یک برگه) برای یک شهرستان (خواهر/برادر/تجمیعی) یا همه؛ تعیین نقش کاربر.
 // آمار و اکسل «بازه دلخواه» (از تاریخ … تا تاریخ …): دکمه 🗓 بازه دلخواه در آمار ماهانه و در انتخاب ماه فایل اکسل.
 // 📑 صدور کارنامه (آمار ماهانه ← صدور کارنامه): ۳ ماهه / بازه دلخواه / یک ماه ← ناحیه ← خواهر / برادر / تجمیعی (فرمول‌ها در Automation.gs).
 // همه کال‌بک‌های پنل با «A:» شروع می‌شوند (کوتاه‌تر از ۶۴ بایت). حالت‌های ورود متن با «adm:» در Sessions.
@@ -29,18 +29,20 @@ var REPORT_EDIT_PROMPTS = {
   participants: 'تعداد شرکت‌کنندگان را با عدد بنویسید (۱ تا ۵۰۰۰):',
   place: 'بستر / مکان برگزاری جدید را بنویسید:',
   views: 'تعداد بازدید را با عدد بنویسید:',
-  platform: 'بستر برگزاری / انتشار جدید را بنویسید:',
+  platform: 'بستر برگزاری / انتشار جدید را بنویسید:', // فقط گزارش قدیمی؛ کلاس مجازیِ فرم تازه ← دکمه
   link: 'لینک جدید را بفرستید (برای «ندارد» فقط یک خط تیره - بفرستید):'
 };
-// بخش‌های قابل ویرایش هر گزارش در پنل: گزارش قدیمی ← همان فهرست قبلی ؛ گزارش تازه ← دقیقاً بخش‌های کپشن همان نوع
-var STEP_TO_EDIT_FIELD = { class: 'class', sub: 'sub', operation: 'operation', subject: 'subject', teacher: 'teacher', date: 'date',
+// بخش‌های قابل ویرایش هر گزارش در پنل: گزارش خیلی قدیمی ← همان فهرست قبلی ؛ بقیه ← دقیقاً بخش‌های کپشن همان نوع و همان نسخه
+// (حضوری و خلاقانهِ فرم تازه: «🎯 مخاطبین» = عموم مردم / تجمعات میادین)
+var STEP_TO_EDIT_FIELD = { class: 'class', sub: 'sub', aud: 'aud', act: 'act', operation: 'operation', subject: 'subject', teacher: 'teacher', date: 'date',
   hour: 'time', duration: 'duration', participants: 'participants', views: 'views', audience: 'audience', place: 'place',
   platform: 'platform', link: 'link' };
-var EDIT_BTN_FIELDS = { class: 1, sub: 1, audience: 1, duration: 1 };
+var EDIT_BTN_FIELDS = { class: 1, sub: 1, aud: 1, act: 1, audience: 1, duration: 1 };
 function reportEditFields_(rep) {
   if (!isV2_(rep)) return REPORT_EDIT_FIELDS;
-  var type = String(rep.class_type || '');
-  return ['class'].concat(typeFlow_(type, rep.class_sub)).map(function (st) {
+  var type = cleanType_(rep.class_type), flow = repFlow_(rep), steps = ['class'];
+  if (isV3_(rep) && flow.indexOf('aud') === -1 && audienceOptions_({ class_type: type }).length > 1) steps.push('aud');
+  return steps.concat(flow).map(function (st) {
     var f = STEP_TO_EDIT_FIELD[st];
     return [f, stepLabel_(type, st), EDIT_BTN_FIELDS[f] ? 'btn' : 'text'];
   });
@@ -85,7 +87,7 @@ function monthStats_(reports, cities, jy, jm) {
 }
 // ⭐️ نمره ماهانه هر شهرستان (۰ تا ۵) = میانگین امتیاز گزارش‌های دوره × (تعداد بخش‌های کارشده ÷ ۵)
 // • میانگین: همه گزارش‌های امتیازدار همان دوره (تاییدشده یا ردشده؛ حذف‌شده و در انتظار حساب نمی‌شوند)
-// • بخش کارشده: از هر کدام از ۵ نوع (حضوری، مجازی، توانمندسازی، خلاقانه، تولیدات) دست‌کم یک گزارش تاییدشده
+// • بخش کارشده: از هر کدام از ۵ نوع CFG.SCORE_TYPES (حضوری، مجازی، توانمندسازی، خلاقانه، تولیدات) دست‌کم یک گزارش تاییدشده — کنش مدرسان جزو نمره نیست
 // نمره ۵ یعنی: در هر ۵ بخش کار شده و همه گزارش‌ها امتیاز ۵ گرفته‌اند.
 // keep (اختیاری): فقط گزارش‌هایی که keep(r) برایشان درست است — مثلاً «کیفیت گزارشات» برادران/خواهران در «گزارش‌های من»
 function monthScores_(reports, jy, jm, keep) {
@@ -97,12 +99,12 @@ function monthScores_(reports, jy, jm, keep) {
     var x = b(num_(r.city_id)), s = num_(r.score);
     if (s >= 1 && s <= 5) { x.sum += s; x.n++; }
     var t = String(r.class_type || '').replace(/^#/, '');
-    if (r.status === 'approved' && CFG.CLASS_TYPES.indexOf(t) !== -1) x.types[t] = 1;
+    if (r.status === 'approved' && CFG.SCORE_TYPES.indexOf(t) !== -1) x.types[t] = 1;
   });
   var out = {};
   Object.keys(by).forEach(function (cid) {
     var x = by[cid], cover = Object.keys(x.types).length, avg = x.n ? x.sum / x.n : 0;
-    out[cid] = { avg: Math.round(avg * 10) / 10, scored: x.n, cover: cover, score: Math.round(avg * cover / CFG.CLASS_TYPES.length * 10) / 10 };
+    out[cid] = { avg: Math.round(avg * 10) / 10, scored: x.n, cover: cover, score: Math.round(avg * cover / CFG.SCORE_TYPES.length * 10) / 10 };
   });
   return out;
 }
@@ -209,7 +211,7 @@ function handleAdminCb_(cb, s, data) {
     var nt1 = CFG.CLASS_TYPES[num_(b)], sb1 = nt1 && CLASS_SUBS[nt1] ? CLASS_SUBS[nt1][num_(c)] : null, rp1 = getReport_(num_(a));
     if (!sb1 || !rp1 || rp1.status !== 'approved') { tgAnswerCb_(cb.id, 'گزینه نامعتبر است.', true); return; }
     tgAnswerCb_(cb.id, 'در حال ویرایش پست کانال…');
-    var res1 = applyReportEdit_(num_(a), { class_type: nt1, class_sub: sb1, audience: audienceFor_(nt1) }); // نوع مخاطب همراه نوع
+    var res1 = applyReportEdit_(num_(a), retypePatch_(rp1, nt1, sb1)); // مخاطبِ سازگار همراه نوع
     tgSend_(chatId, res1.ok ? '✅ کپشن پست کانال به‌روز شد.' + (res1.warn ? '\n⚠️ ' + res1.warn : '') + '\nاگر بخشی از کپشن تازه خالی مانده، از «✏️ ویرایش کپشن» تکمیلش کنید.' : '⚠️ ' + res1.msg);
     showReportCard_(chatId, num_(a), 0);
     return;
@@ -561,14 +563,14 @@ function reportSummaryLines_(rep) {
     'برگزاری: ' + String(cellToStr_(rep.event_jalali)) + ' ساعت ' + String(cellToStr_(rep.event_time)) + ' — ' + rep.duration_min + ' دقیقه',
     'تعداد: ' + rep.participants + ' نفر'
   ];
-  var type = String(rep.class_type || ''), flow = typeFlow_(type, rep.class_sub), aud = String(rep.audience || audienceFor_(type));
+  var type = cleanType_(rep.class_type), flow = repFlow_(rep), aud = isV3_(rep) ? audienceText_(rep) : String(rep.audience || audienceForV2_(type));
   var out = ['نوع: ' + classFullLabel_(type, rep.class_sub) + (aud ? ' — مخاطب: ' + aud : '')];
   function lbl(st) { return stepLabel_(type, st).replace(/^\S+\s/, ''); } // بدون ایموجی
   flow.forEach(function (st) {
     var v = { operation: rep.operation_name || 'ندارد', subject: rep.subject, teacher: rep.instructor_name,
       date: String(cellToStr_(rep.event_jalali)), hour: String(cellToStr_(rep.event_time)), duration: rep.duration_min + ' دقیقه',
       participants: rep.participants + ' نفر', views: rep.participants, audience: rep.audience, place: rep.place, platform: rep.place,
-      link: rep.link || 'ندارد' }[st];
+      act: rep.place, link: rep.link || 'ندارد' }[st];
     if (v !== undefined) out.push(lbl(st) + ': ' + String(v).replace(/\s*[\r\n]+\s*/g, ' - '));
   });
   if (flow.indexOf('date') === -1) out.push('تاریخ (روز ارسال): ' + String(cellToStr_(rep.event_jalali)));
@@ -601,9 +603,13 @@ function reportEditKb_(rid) {
   return ikb_(rows);
 }
 function fieldOptions_(field, rep) {
-  if (field === 'sub') return (CLASS_SUBS[String(rep && rep.class_type || '')] || []).map(subLabel_);
+  rep = rep || {};
+  if (field === 'sub') return (CLASS_SUBS[cleanType_(rep.class_type)] || []).map(subLabel_);
   if (field === 'class') return CFG.CLASS_TYPES;
   if (field === 'audience') return CFG.AUDIENCES;
+  if (field === 'aud') return audienceOptions_({ class_type: rep.class_type }); // بدون «برگزار کننده» ← هر ۱۱ مخاطب توانمندسازی
+  if (field === 'act') return actOptions_(rep);
+  if (field === 'platform' && isV3_(rep) && platformOptions_(rep).length) return platformOptions_(rep);
   if (field === 'duration') return CFG.DURATIONS_MIN.map(function (x) { return x + ' دقیقه'; });
   return null;
 }
@@ -638,9 +644,14 @@ function reportPatchFor_(rep, field, raw, adminTg) {
     opts = field === 'class' ? CFG.CLASS_TYPES : field === 'audience' ? CFG.AUDIENCES : CFG.DURATIONS_MIN;
     var v = opts[num_(raw)];
     if (v === undefined) return { error: 'گزینه نامعتبر است.' };
-    if (field === 'class') return { patch: isV2_(rep) ? { class_type: v, class_sub: '', audience: audienceFor_(v) } : { class_type: v } }; // نوع‌های زیرشاخه‌دار از مسیر A:rw
+    if (field === 'class') return { patch: isV2_(rep) ? retypePatch_(rep, v, '') : { class_type: v } }; // نوع‌های زیرشاخه‌دار از مسیر A:rw
     if (field === 'audience') return { patch: { audience: v } };
     return { patch: { duration_min: v } };
+  }
+  if (field === 'aud' || field === 'act' || (field === 'platform' && typeof raw === 'number')) { // گزینه‌ای (دکمه)
+    var ov = (fieldOptions_(field, rep) || [])[num_(raw)];
+    if (ov === undefined) return { error: 'گزینه نامعتبر است.' };
+    return { patch: field === 'aud' ? { audience: ov } : { place: ov } }; // نوع کنش و بستر در ستون place
   }
   if (field === 'sub') {
     var so = CLASS_SUBS[String(rep.class_type || '')] || [], sv = so[num_(raw)];

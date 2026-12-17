@@ -7,7 +7,7 @@ var HEADER_NOTES = {
   Whitelist: { phone: 'شماره موبایل همکار (مثل 09123456789) — همین‌جا در شیت بچسبانید', full_name: 'نام و نام‌خانوادگی', city_name: 'نام شهرستان دقیقاً مثل برگه Cities', city_id: 'اختیاری: اگر خالی باشد بات با city_name پیدا می‌کند' },
   Admins: { telegram_id: 'آیدی عددی ادمین', role: 'superadmin یا admin', is_active: '۱ یعنی فعال' },
   Instructors: { city_id: 'شماره شهرستان', name: 'نام مدرس/سخنران', name_norm: 'فرم نرمال نام برای جلوگیری از تکراری — دست نزنید' },
-  Reports: { status: 'pending/approved/rejected/deleted', event_jalali: 'تاریخ برگزاری شمسی', publish_jalali: 'تاریخ درج در کانال (لحظه تایید)', resubmit_count: 'تعداد ارسال مجدد بعد از رد', submitter_position: 'نقش فرستنده در لحظه ارسال گزارش', class_sub: 'زیرشاخه: حضوری/مجازیِ توانمندسازی، بخش خلاقانه، نوع محتوای تولیدات', link: 'لینک برگزاری (مجازی) یا لینک پست (خلاقانه)؛ خالی = ندارد', form_v: '2 = کپشن جداگانه هر نوع؛ خالی = گزارش قدیمی با قالب قبلی — دست نزنید', participants: 'تعداد شرکت‌کننده؛ در خلاقانه = تعداد بازدید', place: 'مکان برگزاری؛ در مجازی = بستر برگزاری؛ در خلاقانه = بستر انتشار', score: 'امتیاز گزارش از ۱ تا ۵ (گروه ادمین‌ها بعد از تایید یا رد)؛ خالی = هنوز امتیاز نگرفته', score_by: 'آیدی ادمینی که امتیاز داد', notice_msg_id: 'شماره پیام وضعیت در چت همکار: «در انتظار» (دکمه‌های ویرایش/حذف) یا «تایید/رد» (امتیاز در همان پیام) — دست نزنید' },
+  Reports: { status: 'pending/approved/rejected/deleted', event_jalali: 'تاریخ برگزاری شمسی', publish_jalali: 'تاریخ درج در کانال (لحظه تایید)', resubmit_count: 'تعداد ارسال مجدد بعد از رد', submitter_position: 'نقش فرستنده در لحظه ارسال گزارش', class_sub: 'زیرشاخه: حضوری/مجازیِ توانمندسازی، بستر انتشار خلاقانه، نوع تولید، کنش مدرس (تبلیغ/پژوهش)', link: 'لینک برگزاری (مجازی) یا لینک پست (خلاقانه)؛ خالی = ندارد', form_v: '3 = فرم و اکسل نسخه ۸؛ 2 = کپشن جداگانه هر نوع (قبل از نسخه ۸)؛ خالی = گزارش خیلی قدیمی — دست نزنید', participants: 'تعداد شرکت‌کننده؛ در خلاقانه = تعداد بازدید', place: 'مکان برگزاری؛ در مجازی = بستر برگزاری؛ در کنش مدرسان = نوع کنش', audience: 'مخاطبین: عموم مردم / تجمعات میادین / یکی از مخاطبین توانمندسازی (ارکان یا اعضا)', score: 'امتیاز گزارش از ۱ تا ۵ (گروه ادمین‌ها بعد از تایید یا رد)؛ خالی = هنوز امتیاز نگرفته', score_by: 'آیدی ادمینی که امتیاز داد', notice_msg_id: 'شماره پیام وضعیت در چت همکار: «در انتظار» (دکمه‌های ویرایش/حذف) یا «تایید/رد» (امتیاز در همان پیام) — دست نزنید' },
   ReportPhotos: { file_id: 'شناسه فایل در تلگرام — دست نزنید', kind: 'نوع پیوست: photo عکس، video ویدیو، document فایل، audio صوت، voice پیام صوتی، animation گیف؛ خالی = عکس (گزارش‌های قدیمی) — دست نزنید' },
   Sessions: { state: 'قدم فعلی فرم کاربر — دست نزنید', data_json: 'داده‌های فرم نیمه‌کاره — دست نزنید' },
   Samples: { class_type: 'نوع برنامه — دست نزنید', items_json: 'محتوای نمونه (از پنل /admin ← 📚 نمونه گزارش‌ها ثبت می‌شود) — دست نزنید' },
@@ -241,7 +241,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۷ — نقش مدیر';
+var CODE_VERSION = 'نسخه ۸ — فرم و اکسل تازه';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -253,15 +253,15 @@ function liveVersionText_() {
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
   ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS', 'isManager_', 'permKeysFor_', 'DISTRICT_POSITIONS']],
-  ['Caption', ['buildCaption_', 'buildCaptionV1_', 'typeFlow_', 'CLASS_SUBS', 'audienceFor_', 'targetOf_']],
+  ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'platformOptions_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
   ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_', 'handleDistrictsCb_', 'handleMembersCb_', 'districtMembersText_']],
-  ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
+  ['ReportForm', ['startReport_', 'showStep_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
-  ['Automation', ['installPhase4', 'excelSheets_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
+  ['Automation', ['installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_']],
   ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
   ['Tests', ['runTests']]
@@ -273,14 +273,16 @@ var INSTALL_CONTENT = [
   ['Telegram', 'routeCallback_', "'mt:'"], ['Telegram', 'mainMenuKb_', 'MY_TARGET'],
   ['Telegram', 'routeCallback_', "'sk:'"], ['Telegram', 'mainMenuKb_', 'SKYROOM'], ['Telegram', 'routePrivateMessage_', 'handleSkyText_'], ['Telegram', 'routeGroupMessage_', 'handleSkyGroupText_'],
   ['Telegram', 'routeCallback_', '|rv|ry|rn'], ['Admin', 'reportCardKb_', 'A:rz:'], ['Admin', 'deletePublishedReport_', 'deleteChannelPosts_'], ['Config', 'CFG', 'اسکای روم قابل قبول'],
-  ['Admin', 'reportSummaryLines_', 'audienceFor_'],
+  ['Admin', 'reportSummaryLines_', 'audienceText_'], ['Admin', 'reportPatchFor_', 'retypePatch_'], ['Admin', 'monthScores_', 'SCORE_TYPES'],
+  ['ReportForm', 'handleFormCb_', "'au'"], ['ReportForm', 'showStep_', 'actOptions_'], ['ReportForm', 'submitReport_', 'audienceOf_'],
+  ['Config', 'CFG', 'کنش مدرسان'], ['Config', 'TXT', 'ASK_EMPOWER_AUD'], ['Registration', 'sideReportStats_', 'acts'], ['Automation', 'xlsxBook_', 'sh.color'], ['Automation', 'teacherActivity_', 'k: 0'],
   ['Automation', 'cardActuals_', 'cardKey_('],
   ['ReportForm', 'submitReport_', 'pendingKb_'], ['ReportForm', 'startReport_', 'submitLockedFor_'], ['ReportForm', 'handleFormCb_', 'submitLockedFor_'],
   ['Telegram', 'mainMenuKb_', 'featureAllowed_'], ['Telegram', 'routeCallback_', 'CB_FEATURE'], ['Admin', 'adminPanelKb_', 'A:q'], ['Admin', 'handleAdminText_', 'adm:lockMsg'],
   ['Registration', 'sendNoReportRole_', 'noReportRoleText_'], ['Automation', 'reminderTargets_', 'submitLockedFor_'], ['Setup', 'handleStatus_', 'lockStatusLine_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
   ['Telegram', 'routeCallback_', 'handleDistrictsCb_'], ['Telegram', 'mainMenuKb_', 'DISTRICTS'], ['Registration', 'rolesKb_', 'DISTRICT_POSITIONS'],
   ['Admin', 'setUserPosition_', 'MANAGER_ROLE'], ['Automation', 'sendStaffExcel_', 'DISTRICT_POSITIONS'],
-  ['Tests', 'runTests', '۴۰)']
+  ['Tests', 'runTests', '۴۱)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();
