@@ -148,7 +148,7 @@ function handleRegDecisionCb_(cb, data) {
 
 // ---------- نقش همکار (فقط یک بار؛ تغییرِ بعدی فقط با ادمین) ----------
 // next: 'reg' ثبت‌نام ← ارسال درخواست به ادمین‌ها ، 'menu' منوی اصلی ، 'report' شروع فرم گزارش ، 'my' گزارش‌های من ، 'target' حدانتظار من
-function rolesKb_() { return ikb_(positionButtons_('po:')); }
+function rolesKb_() { return ikb_(positionButtons_('po:', null, DISTRICT_POSITIONS)); } // «مدیر» را فقط ادمین می‌دهد
 function askRole_(chatId, tg, next, text) {
   var s = getSession_(chatId, tg);
   s.state = 'role:ask'; s.data = { next: next };
@@ -157,7 +157,7 @@ function askRole_(chatId, tg, next, text) {
 }
 function handleRoleCb_(cb, s, data) {
   var chatId = cb.message.chat.id, tg = cb.from.id, mid = cb.message.message_id;
-  var pos = /^po:\d$/.test(data) ? POSITIONS[num_(data.split(':')[1])] : null;
+  var pos = /^po:\d$/.test(data) && DISTRICT_POSITIONS.indexOf(num_(data.split(':')[1])) !== -1 ? POSITIONS[num_(data.split(':')[1])] : null;
   var u = getUserByTg_(tg), next = s.data && s.data.next;
   var okState = s.state === 'role:ask' && u && (next === 'reg' ? u.status === 'pending' : isActiveEmployee_(u));
   if (!pos || !okState) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست؛ ‎/start‎ را بزنید.', true); return; }
@@ -239,7 +239,8 @@ function handleMyReportsCb_(cb, s, data) {
   if (parts[1] === 'm') { tgAnswerCb_(cb.id); showMyMonths_(chatId, tg, mid); return; }
   var jy = num_(parts[1]), jm = num_(parts[2]), t = currentPeriod_();
   if (!(jy >= 1400 && jm >= 1 && jm <= 12) || jy * 12 + jm > t.jy * 12 + t.jm) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
-  var side = mySide === 'v' ? parts[3] : mySide; // فقط مسئول فضای مجازی بخش را انتخاب می‌کند؛ بقیه فقط بخش خودشان
+  var pick = mySide === 'v' || mySide === 'm';
+  var side = pick ? parts[3] : mySide; // فقط مسئول فضای مجازی (و مدیر) بخش را انتخاب می‌کند؛ بقیه فقط بخش خودشان
   var back = [btn_('↩️ ماه دیگر', 'mr:m')];
   tgAnswerCb_(cb.id);
   if (MY_SIDES.indexOf(side) === -1) {
@@ -249,7 +250,101 @@ function handleMyReportsCb_(cb, s, data) {
   }
   var city = getCityById_(u.city_id);
   var text = myReportText_(readTable_('Reports'), positionsByTg_(readTable_('Users')), u.city_id, city ? city.name : '', jy, jm, side);
-  tgEdit_(chatId, mid, text, ikb_(mySide === 'v' ? [mySidesRow_(jy, jm, side), back] : [back]));
+  tgEdit_(chatId, mid, text, ikb_(pick ? [mySidesRow_(jy, jm, side), back] : [back]));
+}
+
+// ---------- 🏛 عملکرد نواحی و 👥 اعضای نواحی (فقط نقش «مدیر» — نظارتی، همه ۳۲ ناحیه) ----------
+// md:c ناحیه‌ها ← md:cid ماه‌ها ← md:cid:jy:jm بخش ← md:cid:jy:jm:b|s|a همان گزارش «📋 گزارش‌های من» برای آن ناحیه
+// mm:c ناحیه‌ها (با تعداد اعضای فعال) ← mm:cid اعضای ناحیه به تفکیک نقش (نام + شماره تماس)
+function managerCitiesKb_(prefix, counts) {
+  var rows = [], row = [];
+  getCities_().forEach(function (c) {
+    row.push(btn_(c.name + (counts ? ' (' + (counts[num_(c.city_id)] || 0) + ')' : ''), prefix + c.city_id));
+    if (row.length === 2) { rows.push(row); row = []; }
+  });
+  if (row.length) rows.push(row);
+  return ikb_(rows);
+}
+function managerGate_(cb, key) { // همکار فعال با نقش مدیر و این امکان باز ← کاربر ؛ وگرنه پیام و null
+  var u = getUserByTg_(cb.from.id);
+  if (!isActiveEmployee_(u) || !featureAllowed_(u, key)) {
+    tgAnswerCb_(cb.id, 'این بخش فقط برای نقش «مدیر» است.', true);
+    if (isActiveEmployee_(u)) tgSend_(cb.message.chat.id, noFeatureText_(key), mainMenuKb_(cb.from.id));
+    return null;
+  }
+  return u;
+}
+var DISTRICTS_ASK = '🏛 عملکرد نواحی\nناحیه را انتخاب کنید:';
+function menuDistricts_(msg) {
+  if (!denyEmployee_(msg.chat.id, msg.from.id)) return;
+  tgSend_(msg.chat.id, DISTRICTS_ASK, managerCitiesKb_('md:'));
+}
+function districtMonthsKb_(cid) {
+  var t = currentPeriod_(), list = [], m = { jy: t.jy, jm: t.jm };
+  for (var i = 0; i < MY_MONTHS; i++) { list.push(btn_(periodName_(m.jy, m.jm), 'md:' + cid + ':' + m.jy + ':' + m.jm)); m = prevJalaliMonth_(m.jy, m.jm); }
+  var rows = [];
+  for (var j = 0; j < list.length; j += 2) rows.push(list.slice(j, j + 2));
+  rows.push([btn_('🏙 ناحیه دیگر', 'md:c')]);
+  return ikb_(rows);
+}
+function handleDistrictsCb_(cb, s, data) {
+  var chatId = cb.message.chat.id, mid = cb.message.message_id;
+  if (!managerGate_(cb, 'districts')) return;
+  var parts = data.split(':');
+  if (parts[1] === 'c') { tgAnswerCb_(cb.id); if (!tgEdit_(chatId, mid, DISTRICTS_ASK, managerCitiesKb_('md:'))) tgSend_(chatId, DISTRICTS_ASK, managerCitiesKb_('md:')); return; }
+  var cid = num_(parts[1]), city = getCityById_(cid);
+  if (!city) { tgAnswerCb_(cb.id, 'ناحیه پیدا نشد.', true); return; }
+  tgAnswerCb_(cb.id);
+  if (parts.length === 2) {
+    tgEdit_(chatId, mid, '🏛 عملکرد ناحیه ' + city.name + '\nماه گزارش را انتخاب کنید:\n(هر ماه = برنامه‌های ۲۱ ماه قبل تا ۲۰ همان ماه)', districtMonthsKb_(cid));
+    return;
+  }
+  var jy = num_(parts[2]), jm = num_(parts[3]), t = currentPeriod_(), side = parts[4];
+  if (!(jy >= 1400 && jm >= 1 && jm <= 12) || jy * 12 + jm > t.jy * 12 + t.jm) { tgEdit_(chatId, mid, 'این دکمه دیگر فعال نیست.', ikb_([[btn_('🏙 ناحیه‌ها', 'md:c')]])); return; }
+  var P = 'md:' + cid + ':' + jy + ':' + jm + ':';
+  var nav = [btn_('↩️ ماه دیگر', 'md:' + cid), btn_('🏙 ناحیه دیگر', 'md:c')];
+  if (MY_SIDES.indexOf(side) === -1) {
+    tgEdit_(chatId, mid, '🏛 ' + city.name + ' — گزارش ' + periodName_(jy, jm) + '\nعملکرد کدام بخش را می‌خواهید؟\n(تجمیعی = برادران و خواهران با هم)',
+      ikb_([[btn_(SIDE_BTN.b, P + 'b'), btn_(SIDE_BTN.s, P + 's')], [btn_(SIDE_BTN.a, P + 'a')], nav]));
+    return;
+  }
+  var text = myReportText_(readTable_('Reports'), positionsByTg_(readTable_('Users')), cid, city.name, jy, jm, side);
+  tgEdit_(chatId, mid, text, ikb_([MY_SIDES.filter(function (x) { return x !== side; }).map(function (x) { return btn_(SIDE_BTN[x], P + x); }), nav]));
+}
+var MEMBERS_ASK = '👥 اعضای نواحی\nناحیه را انتخاب کنید:\n(عدد داخل پرانتز = همکاران فعال)';
+function memberCounts_() {
+  var n = {};
+  readTable_('Users').forEach(function (u) { if (isActiveEmployee_(u)) n[num_(u.city_id)] = (n[num_(u.city_id)] || 0) + 1; });
+  return n;
+}
+function menuMembers_(msg) {
+  if (!denyEmployee_(msg.chat.id, msg.from.id)) return;
+  tgSend_(msg.chat.id, MEMBERS_ASK, managerCitiesKb_('mm:', memberCounts_()));
+}
+// اعضای فعال یک ناحیه به ترتیب نمایش نقش‌ها؛ بدون نقش در آخر
+function districtMembersText_(users, city) {
+  var list = users.filter(function (u) { return isActiveEmployee_(u) && num_(u.city_id) === num_(city.city_id); });
+  var L = ['👥 اعضای ناحیه ' + city.name + ' (' + list.length + ' نفر فعال)'];
+  function line(u) { var ph = normalizePhone_(u.phone) || String(cellToStr_(u.phone) || ''); return '• ' + (u.full_name || '—') + (ph ? ' — ' + ph : ''); }
+  function byName(a, b) { return String(a.full_name).localeCompare(String(b.full_name), 'fa'); }
+  POSITION_ORDER.concat([-1]).forEach(function (i) {
+    var g = list.filter(function (u) { return posIndex_(u) === i; }).sort(byName);
+    if (i === -1 && !g.length) return;
+    L.push('', '🎖 ' + (i === -1 ? 'بدون نقش' : POSITIONS[i]) + ' (' + g.length + ')');
+    if (!g.length) L.push('—');
+    g.forEach(function (u) { L.push(line(u)); });
+  });
+  return L.join('\n');
+}
+function handleMembersCb_(cb, s, data) {
+  var chatId = cb.message.chat.id, mid = cb.message.message_id;
+  if (!managerGate_(cb, 'members')) return;
+  var a = data.split(':')[1];
+  tgAnswerCb_(cb.id);
+  if (a === 'c') { if (!tgEdit_(chatId, mid, MEMBERS_ASK, managerCitiesKb_('mm:', memberCounts_()))) tgSend_(chatId, MEMBERS_ASK, managerCitiesKb_('mm:', memberCounts_())); return; }
+  var city = getCityById_(num_(a));
+  if (!city) { tgEdit_(chatId, mid, 'ناحیه پیدا نشد.', ikb_([[btn_('🏙 ناحیه‌ها', 'mm:c')]])); return; }
+  tgEdit_(chatId, mid, cut_(districtMembersText_(readTable_('Users'), city), 4000), ikb_([[btn_('🏙 ناحیه دیگر', 'mm:c'), btn_('🏛 عملکرد این ناحیه', 'md:' + city.city_id)]]));
 }
 // آیا گزارشی با این بخش (b/s/v/'') در بخش انتخاب‌شده می‌آید؟ تجمیعی = برادران + خواهران
 function inMySide_(reportSide, side) { return side === 'a' ? (reportSide === 'b' || reportSide === 's') : reportSide === side; }

@@ -357,7 +357,7 @@ function sendExcel_(chatId, jy, jm, cityId, side) {
 
 // ---------- خروجی اکسل کاربران هر نقش (پنل ← 👤 کاربران ← 📥 خروجی اکسل) ----------
 // تیتر بالای برگه + ردیف / نام ناحیه / نام و نام خانوادگی / شماره تماس — همه ناحیه‌ها (ثابت)، فقط کاربران فعال (approved)
-var STAFF_TITLES = ['مسئولین فضای مجازی', 'فرماندهان گردان خواهر', 'مسئولین نسرا خواهران', 'فرماندهان گردان برادر', 'مسئولین نسرا برادران']; // هم‌ترتیب POSITIONS
+var STAFF_TITLES = ['مسئولین فضای مجازی', 'فرماندهان گردان خواهر', 'مسئولین نسرا خواهران', 'فرماندهان گردان برادر', 'مسئولین نسرا برادران', 'مدیران']; // هم‌ترتیب POSITIONS
 var STAFF_COLS = [['ردیف', 7], ['نام ناحیه', 20], ['نام و نام خانوادگی', 34], ['شماره تماس', 26]];
 // فهرست ثابت: همه ناحیه‌ها به ترتیب برگه Cities، یک سطر برای هر ناحیه؛ ناحیه بدون مسئول ← نام و شماره خالی.
 // اگر ناحیه‌ای بیش از یک نفر با این نقش داشته باشد، نام‌ها و شماره‌ها در همان سطر با «، » کنار هم می‌آیند.
@@ -382,7 +382,7 @@ function staffSheet_(users, cities, i) {
 // code: شماره نقش در POSITIONS یا 'a' = همه نقش‌ها (۵ برگه در یک فایل، به ترتیب نمایش)
 function sendStaffExcel_(chatId, code) {
   var users = readTable_('Users'), cities = getCities_();
-  var idx = code === 'a' ? POSITION_ORDER : [num_(code)];
+  var idx = code === 'a' ? DISTRICT_POSITIONS : [num_(code)]; // «مدیر» نقش ناحیه‌ای نیست و در این خروجی نمی‌آید
   var sheets = idx.map(function (i) { return staffSheet_(users, cities, i); });
   var title = code === 'a' ? 'مسئولین همه نقش‌ها' : sheets[0].title;
   var fileName = safeFileName_(title + ' - ' + todayJalaliStr_().replace(/\//g, '-')) + '.xlsx';

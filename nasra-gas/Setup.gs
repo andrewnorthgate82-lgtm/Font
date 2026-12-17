@@ -241,7 +241,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۶ — دسترسی نقش‌ها و بستن ارسال گزارش';
+var CODE_VERSION = 'نسخه ۷ — نقش مدیر';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -252,12 +252,12 @@ function liveVersionText_() {
 // ---------- بررسی نصب: کدام فایل جا افتاده، ناقص چسبانده شده یا هنوز نسخه قدیمی است ----------
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
-  ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS']],
+  ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS', 'isManager_', 'permKeysFor_', 'DISTRICT_POSITIONS']],
   ['Caption', ['buildCaption_', 'buildCaptionV1_', 'typeFlow_', 'CLASS_SUBS', 'audienceFor_', 'targetOf_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
   ['Jalali', ['monthTag_', 'todayJalali_']],
   ['Telegram', ['doPost', 'tgCall_', 'mainMenuKb_', 'routeCallback_', 'mediaSendPlan_', 'featureBlocked_']], // مسیر rq: (ارسال دوباره) را runTests نمی‌بیند؛ حتماً نسخه تازه بچسبانید
-  ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_']],
+  ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_', 'handleDistrictsCb_', 'handleMembersCb_', 'districtMembersText_']],
   ['ReportForm', ['startReport_', 'showStep_', 'platformOptions_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
   ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
@@ -278,7 +278,9 @@ var INSTALL_CONTENT = [
   ['ReportForm', 'submitReport_', 'pendingKb_'], ['ReportForm', 'startReport_', 'submitLockedFor_'], ['ReportForm', 'handleFormCb_', 'submitLockedFor_'],
   ['Telegram', 'mainMenuKb_', 'featureAllowed_'], ['Telegram', 'routeCallback_', 'CB_FEATURE'], ['Admin', 'adminPanelKb_', 'A:q'], ['Admin', 'handleAdminText_', 'adm:lockMsg'],
   ['Registration', 'sendNoReportRole_', 'noReportRoleText_'], ['Automation', 'reminderTargets_', 'submitLockedFor_'], ['Setup', 'handleStatus_', 'lockStatusLine_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
-  ['Tests', 'runTests', '۳۹)']
+  ['Telegram', 'routeCallback_', 'handleDistrictsCb_'], ['Telegram', 'mainMenuKb_', 'DISTRICTS'], ['Registration', 'rolesKb_', 'DISTRICT_POSITIONS'],
+  ['Admin', 'setUserPosition_', 'MANAGER_ROLE'], ['Automation', 'sendStaffExcel_', 'DISTRICT_POSITIONS'],
+  ['Tests', 'runTests', '۴۰)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

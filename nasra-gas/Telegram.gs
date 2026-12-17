@@ -141,13 +141,13 @@ function contactKb_() {
 }
 // منوی پایین طبق «🔐 دسترسی نقش‌ها»: امکانِ بسته‌شده برای نقش همکار، در منویش نمی‌آید
 // (تنظیم اولیه: «مسئول فضای مجازی» دکمه «ارسال گزارش» ندارد و همان چیدمان قبلی را می‌بیند)
-var MENU_FEATURE = { NEW_REPORT: 'report', SAMPLES: 'samples', MY_REPORTS: 'myreports', MY_TEACHERS: 'teachers', MY_TARGET: 'target', SKYROOM: 'sky' };
+var MENU_FEATURE = { NEW_REPORT: 'report', SAMPLES: 'samples', MY_REPORTS: 'myreports', MY_TEACHERS: 'teachers', MY_TARGET: 'target', SKYROOM: 'sky', DISTRICTS: 'districts', MEMBERS: 'members' };
 function mainMenuKb_(tg) {
   var u = tg ? getUserByTg_(tg) : null;
   var order = (u && !canSubmitReports_(u))
-    ? ['MY_REPORTS', 'MY_TARGET', 'MY_TEACHERS', 'SAMPLES', 'SKYROOM']
-    : ['NEW_REPORT', 'SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM'];
-  var keys = order.filter(function (k) { return !u || featureAllowed_(u, MENU_FEATURE[k]); }), rows = [];
+    ? ['DISTRICTS', 'MEMBERS', 'MY_REPORTS', 'MY_TARGET', 'MY_TEACHERS', 'SAMPLES', 'SKYROOM']
+    : ['NEW_REPORT', 'SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM', 'DISTRICTS', 'MEMBERS'];
+  var keys = order.filter(function (k) { return u ? featureAllowed_(u, MENU_FEATURE[k]) : MANAGER_ONLY_KEYS.indexOf(MENU_FEATURE[k]) === -1; }), rows = [];
   for (var i = 0; i < keys.length; i += 2) rows.push(keys.slice(i, i + 2).map(function (k) { return { text: MENU[k] }; }));
   if (!rows.length) return removeKb_(); // همه امکانات این نقش بسته است
   return { keyboard: rows, resize_keyboard: true };
@@ -278,13 +278,15 @@ function routePrivateMessage_(msg) {
     clearSession_(chatId, tg); session = getSession_(chatId, tg);
   }
   if (text === MENU.NEW_REPORT || text === MENU.NEW_REPORT_OLD) { menuNewReport_(msg); return; }
-  var mk = ['SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM'].filter(function (k) { return MENU[k] === text; })[0];
+  var mk = ['SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM', 'DISTRICTS', 'MEMBERS'].filter(function (k) { return MENU[k] === text; })[0];
   if (mk && featureBlocked_(chatId, tg, MENU_FEATURE[mk])) return; // 🔐 این بخش برای نقش همکار بسته است
   if (text === MENU.SAMPLES) { menuSamples_(msg); return; }
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
   if (text === MENU.MY_TARGET) { menuMyTarget_(msg); return; }
   if (text === MENU.SKYROOM) { menuSkyroom_(msg); return; }
+  if (text === MENU.DISTRICTS) { menuDistricts_(msg); return; } // 🏛 مدیر
+  if (text === MENU.MEMBERS) { menuMembers_(msg); return; } // 👥 مدیر
 
   if (session.state === 'reg:name') { handleRegName_(msg, session); return; }
   if (session.state === 'role:ask') { tgSend_(chatId, TXT.ROLE_USE_BUTTONS, rolesKb_()); return; }
@@ -304,7 +306,7 @@ function routeGroupMessage_(msg) {
   if (session.state === 'review:manual') handleReviewManualText_(msg, session);
 }
 
-var CB_FEATURE = { 'sm:': 'samples', 'mr:': 'myreports', 'mt:': 'target', 'sk:': 'sky' };
+var CB_FEATURE = { 'sm:': 'samples', 'mr:': 'myreports', 'mt:': 'target', 'sk:': 'sky', 'md:': 'districts', 'mm:': 'members' };
 function routeCallback_(cb) {
   var data = String(cb.data || '');
   var chatId = cb.message && cb.message.chat && cb.message.chat.id;
@@ -322,6 +324,8 @@ function routeCallback_(cb) {
   if (data.indexOf('sm:') === 0) return handleSampleCb_(cb, data); // نمونه گزارش‌ها
   if (data.indexOf('po:') === 0) return handleRoleCb_(cb, session, data); // نقش همکار (ثبت‌نام یا یک‌باره)
   if (data.indexOf('mr:') === 0) return handleMyReportsCb_(cb, session, data); // 📋 گزارش‌های من
+  if (data.indexOf('md:') === 0) return handleDistrictsCb_(cb, session, data); // 🏛 عملکرد نواحی (مدیر)
+  if (data.indexOf('mm:') === 0) return handleMembersCb_(cb, session, data); // 👥 اعضای نواحی (مدیر)
   if (data.indexOf('mt:') === 0) return handleTargetCb_(cb, session, data); // 🎯 حدانتظار من (۱ ماهه / ۳ ماهه)
   if (data.indexOf('sk:') === 0) return handleSkyCb_(cb, session, data); // 🖥 اسکای روم (فرم درخواست کلاس + دکمه‌های گروه ادمین‌ها)
   if (/^(ok|rj|mn|rs|rd|rb|rm|sc|rv|ry|rn):/.test(data)) return handleReviewCb_(cb, session, data); // rv/ry/rn: 🔄 تجدید نظر

@@ -447,12 +447,12 @@ function runTests() {
   });
 
   check('۲۲) نقش‌ها: خواهر/برادر از روی نقش فرستنده؛ فضای مجازی و بدون نقش فقط در تجمیعی', function () {
-    eq(POSITIONS.length, 5, 'پنج نقش');
+    eq(POSITIONS.length, 6, 'شش نقش (با مدیر)');
     eq(positionOf_(' مسئول  نسرا   خواهر '), 'مسئول نسرا خواهر', 'تحمل فاصله اضافه');
     eq(positionOf_('مسئول‌فضاي مجازي'), 'مسئول فضای مجازی', 'تحمل نیم‌فاصله و ی عربی');
-    eq(positionOf_('مدیر'), '', 'نقش ناشناخته');
-    eq(POSITIONS.map(positionSide_).join(','), 'v,s,s,b,b', 'سمت هر نقش');
-    eq(positionButtons_('po:').map(function (r) { return r[0].text; }).join('،'), 'مسئول فضای مجازی،فرمانده گردان برادر،مسئول نسرا برادر،فرمانده گردان خواهر،مسئول نسرا خواهر', 'ترتیب نمایش نقش‌ها');
+    eq(positionOf_('معاون'), '', 'نقش ناشناخته');
+    eq(POSITIONS.map(positionSide_).join(','), 'v,s,s,b,b,m', 'سمت هر نقش');
+    eq(rolesKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('،'), 'مسئول فضای مجازی،فرمانده گردان برادر،مسئول نسرا برادر،فرمانده گردان خواهر،مسئول نسرا خواهر', 'ترتیب نمایش نقش‌ها (ثبت‌نام)');
     var users = [
       { telegram_id: 1, position: 'فرمانده گردان خواهر' }, { telegram_id: 2, position: 'مسئول نسرا برادر' },
       { telegram_id: 3, position: 'مسئول فضای مجازی' }, { telegram_id: 4, position: '' }, { telegram_id: 5, position: 'مسئول نسرا خواهر' }
@@ -893,7 +893,7 @@ function runTests() {
   check('۳۹) 🔐 دسترسی نقش‌ها + 🔒 بستن موقت ارسال گزارش', function () {
     function bytes(x) { return unescape(encodeURIComponent(x)).length; }
     var v = { position: 'مسئول فضای مجازی' }, bb = { position: 'مسئول نسرا برادر' }, ss = { position: 'مسئول نسرا خواهر' }, none = { position: '' };
-    eq(PERM_KEYS.length + '|' + PERM_LABELS.length, '6|6', 'شش امکان منو');
+    eq(PERM_KEYS.length + '|' + PERM_LABELS.length, '8|8', 'هشت امکان منو (دو تا فقط مدیر)');
     ok(!featureAllowed_(v, 'report') && featureAllowed_(v, 'myreports') && featureAllowed_(bb, 'report') && featureAllowed_(none, 'report'), 'تنظیم اولیه = قانون قبلی');
     ROLE_PERMS_OVERRIDE = { '4': ['report', 'sky'], '0': [] };
     var menu = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
@@ -911,6 +911,29 @@ function runTests() {
     ['A:qt:4', 'A:qf:4:5', 'A:qz:4', 'A:qd:14051230', 'A:qc:1405:12', 'A:qS:a', 'A:qU:t'].forEach(function (d) { ok(bytes(d) <= 64, 'طول ' + d); });
     ok(String(adminPanelKb_).indexOf("'A:q'") !== -1, 'دکمه پنل');
     ok(String(handleFormCb_).indexOf('submitLockedFor_') !== -1 && String(startReport_).indexOf('submitLockedFor_') !== -1, 'قفل در شروع و ارسال فرم');
+  });
+
+  check('۴۰) 🎖 نقش «مدیر»: نظارتی، بدون ارسال گزارش، عملکرد و اعضای همه نواحی', function () {
+    function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    var m = { position: 'مدیر', status: 'approved', city_id: 29 }, b = { position: 'مسئول نسرا برادر' }, none = { position: '' };
+    ok(isManager_(m) && positionSide_('مدیر') === 'm' && !isManager_(b), 'تشخیص مدیر');
+    ok(!canSubmitReports_(m) && featureAllowed_(m, 'districts') && featureAllowed_(m, 'members') && featureAllowed_(m, 'samples'), 'مدیر: بدون ارسال، با عملکرد/اعضای نواحی');
+    ok(!featureAllowed_(m, 'myreports') && !featureAllowed_(m, 'teachers') && !featureAllowed_(m, 'target') && !featureAllowed_(m, 'sky'), 'تنظیم اولیه مدیر: فقط بخش‌های نظارتی');
+    ok(!featureAllowed_(b, 'districts') && !featureAllowed_(none, 'members'), 'نقش‌های دیگر عملکرد/اعضای نواحی ندارند');
+    ROLE_PERMS_OVERRIDE = { '5': [] };
+    ok(!canSubmitReports_(m), 'مدیر هیچ‌وقت ارسال گزارش ندارد (حتی با تنظیم دستی)');
+    ROLE_PERMS_OVERRIDE = PERM_DEFAULT_DENY;
+    eq(permKeysFor_(5).indexOf('report') + '|' + permKeysFor_(4).indexOf('districts'), '-1|-1', 'پنل دسترسی: گزینه‌های بی‌معنا پنهان');
+    eq(rolesKb_().inline_keyboard.length, 5, 'ثبت‌نام: مدیر قابل انتخاب نیست');
+    ok(positionButtons_('A:uQ:1:').some(function (r) { return r[0].text === 'مدیر'; }), 'ادمین می‌تواند نقش مدیر بدهد');
+    var cities = [{ city_id: 1, name: 'کاشان' }];
+    var users = [{ full_name: 'علی', city_id: 1, status: 'approved', position: 'مسئول نسرا برادر', phone: '09131112233' },
+      { full_name: 'زهرا', city_id: 1, status: 'approved', position: 'فرمانده گردان خواهر', phone: '09134445566' },
+      { full_name: 'رضا', city_id: 1, status: 'disabled', position: 'مسئول نسرا برادر', phone: '0913' }];
+    var t = districtMembersText_(users, cities[0]);
+    ok(t.indexOf('(2 نفر فعال)') !== -1 && t.indexOf('علی — 09131112233') !== -1 && t.indexOf('رضا') === -1 && t.indexOf('🎖 مسئول فضای مجازی (0)') !== -1, 'اعضای ناحیه به تفکیک نقش');
+    ['md:32:1405:12:a', 'mm:32', 'md:c', 'mm:c'].forEach(function (d) { ok(bytes(d) <= 64, 'طول ' + d); });
+    ok(/handleDistrictsCb_/.test(String(routeCallback_)) && /handleMembersCb_/.test(String(routeCallback_)), 'مسیر دکمه‌ها');
   });
 
   ROLE_PERMS_OVERRIDE = null;

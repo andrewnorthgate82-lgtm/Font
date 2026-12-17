@@ -295,13 +295,13 @@ function handleAdminCb_(cb, s, data) {
     tgAnswerCb_(cb.id);
     var sc0 = {};
     readTable_('Users').forEach(function (u) { var pi = POSITIONS.indexOf(positionOf_(u.position)); if (u.status === 'approved' && pi !== -1) sc0[pi] = (sc0[pi] || 0) + 1; });
-    var xrows = positionButtons_('A:uX:', function (i) { return STAFF_TITLES[i] + ' (' + (sc0[i] || 0) + ')'; });
+    var xrows = positionButtons_('A:uX:', function (i) { return STAFF_TITLES[i] + ' (' + (sc0[i] || 0) + ')'; }, DISTRICT_POSITIONS); // مدیر نقش ناحیه‌ای نیست
     xrows.push([btn_('📚 همه نقش‌ها (۵ برگه در یک فایل)', 'A:uX:a')], usersBackRow_());
     panelOut_(chatId, mid, '📥 خروجی اکسل کاربران — کدام نقش؟\n(عدد داخل پرانتز = کاربران فعال)\nستون‌ها: ردیف / نام ناحیه / نام و نام خانوادگی / شماره تماس', ikb_(xrows));
     return;
   }
   if (p === 'uX') {
-    if (a !== 'a' && !(/^\d$/.test(String(a)) && POSITIONS[num_(a)])) { tgAnswerCb_(cb.id, 'نقش پیدا نشد.', true); return; }
+    if (a !== 'a' && !(/^\d$/.test(String(a)) && DISTRICT_POSITIONS.indexOf(num_(a)) !== -1)) { tgAnswerCb_(cb.id, 'نقش پیدا نشد.', true); return; }
     tgAnswerCb_(cb.id, 'در حال ساخت فایل…');
     if (!sendStaffExcel_(chatId, a)) tgSend_(chatId, '⚠️ ارسال فایل ناموفق بود؛ چند دقیقه دیگر دوباره امتحان کنید.');
     return;
@@ -1057,7 +1057,7 @@ function setUserPosition_(cb, chatId, uid, code, mid) {
   updateUser_(uid, u.telegram_id, { position: pos });
   if (!same && u.status === 'approved') { // اطلاع به همکار + منوی تازه (مسئول فضای مجازی دکمه ارسال گزارش ندارد)
     var ut = num_(u.telegram_id);
-    tgSend_(ut, pos ? 'ℹ️ نقش شما توسط ادمین به «' + pos + '» تغییر کرد.' + (positionSide_(pos) === 'v' ? '\n' + TXT.NO_REPORT_ROLE : '')
+    tgSend_(ut, pos ? 'ℹ️ نقش شما توسط ادمین به «' + pos + '» تغییر کرد.' + (positionSide_(pos) === 'v' ? '\n' + TXT.NO_REPORT_ROLE : positionSide_(pos) === 'm' ? '\n' + TXT.MANAGER_ROLE : '')
       : 'ℹ️ نقش شما توسط ادمین برداشته شد؛ دفعه بعد که از منو استفاده کنید، دوباره پرسیده می‌شود.', mainMenuKb_(ut));
   }
   tgAnswerCb_(cb.id, pos ? 'نقش: ' + pos : 'نقش برداشته شد');
@@ -1667,8 +1667,9 @@ function saveRolePerms_(m, byTg, what) {
   setSetting_('role_perms', JSON.stringify(m), '🔐 امکانات بسته هر نقش — فقط از پنل ← 🔐 دسترسی نقش‌ها تغییر دهید');
   log_('warn', 'role-perms', what + ' (by ' + byTg + ')', '');
 }
+function deniedKeys_(i) { return permKeysFor_(i).filter(function (k) { return roleDenied_(i, k); }); } // امکاناتِ قابل تغییرِ بسته
 function deniedText_(i) {
-  var d = rolePermsMap_()[String(i)] || [];
+  var d = deniedKeys_(i);
   return d.length ? d.map(function (k) { return PERM_LABELS[PERM_KEYS.indexOf(k)]; }).filter(String).join('، ') : 'همه باز';
 }
 function accessBackRow_() { return [btn_('↩️ دسترسی نقش‌ها', 'A:q'), btn_('🏠 پنل اصلی', 'A:m')]; }
@@ -1693,7 +1694,7 @@ function showLockPanel_(chatId, mid) {
     '\n\nℹ️ گزارش‌های فرستاده‌شده مثل همیشه بررسی می‌شوند. اصلاح گزارش ردشده و ویرایش گزارش در انتظار بررسی همیشه آزاد است. بعد از هر تغییر، با «📣 اطلاع به همکاران» خبر بدهید.', ikb_(rows));
 }
 function showRolePerms_(chatId, mid, i) {
-  var rows = PERM_KEYS.map(function (k, j) { return [btn_((roleDenied_(i, k) ? '⛔️ ' : '✅ ') + PERM_LABELS[j], 'A:qf:' + i + ':' + j)]; });
+  var rows = permKeysFor_(i).map(function (k) { var j = PERM_KEYS.indexOf(k); return [btn_((roleDenied_(i, k) ? '⛔️ ' : '✅ ') + PERM_LABELS[j], 'A:qf:' + i + ':' + j)]; });
   rows.push([btn_('♻️ تنظیم اولیه این نقش', 'A:qz:' + i)], [btn_('↩️ نقش‌ها', 'A:qp'), btn_('🏠 پنل اصلی', 'A:m')]);
   panelOut_(chatId, mid, '⚙️ دسترسی‌های «' + POSITIONS[i] + '»\nروی هر مورد بزنید تا باز (✅) یا بسته (⛔️) شود. مورد بسته از منوی این نقش برداشته می‌شود.' +
     (positionSide_(POSITIONS[i]) === 'v' && !roleDenied_(i, 'report') ? '\n\nℹ️ گزارش‌های این نقش در آمار و کارنامه فقط در «👥 تجمیعی» شمرده می‌شوند (نه برادران یا خواهران).' : '') +
@@ -1774,7 +1775,7 @@ function handleAccessCb_(cb, s, p, a, b, chatId, tg, mid) {
   }
   if (p === 'qp') {
     tgAnswerCb_(cb.id);
-    var prow = positionButtons_('A:qr:', function (i) { var d = (rolePermsMap_()[String(i)] || []).length; return POSITIONS[i] + (d ? ' (⛔️ ' + d + ' بسته)' : ' (همه باز)'); });
+    var prow = positionButtons_('A:qr:', function (i) { var d = deniedKeys_(i).length; return POSITIONS[i] + (d ? ' (⛔️ ' + d + ' بسته)' : ' (همه باز)'); });
     prow.push(accessBackRow_());
     panelOut_(chatId, mid, '⚙️ دسترسی‌های هر نقش — کدام نقش؟', ikb_(prow));
     return;
@@ -1790,7 +1791,7 @@ function handleAccessCb_(cb, s, p, a, b, chatId, tg, mid) {
       tgAnswerCb_(cb.id, '♻️ تنظیم اولیه برگشت');
     } else {
       var key = PERM_KEYS[num_(b)];
-      if (!key) { tgAnswerCb_(cb.id, 'گزینه نامعتبر است.', true); return; }
+      if (!key || permKeysFor_(ri).indexOf(key) === -1) { tgAnswerCb_(cb.id, 'این گزینه برای این نقش قابل تغییر نیست.', true); return; }
       var at = cur0.indexOf(key);
       if (at === -1) cur0.push(key); else cur0.splice(at, 1);
       m[String(ri)] = cur0;

@@ -59,7 +59,7 @@ var SHEETS = {
 var MENU = {
   NEW_REPORT: '📝 ارسال گزارش', NEW_REPORT_OLD: '📝 ثبت گزارش جدید', SAMPLES: '📚 نمونه گزارش‌ها',
   MY_REPORTS: '📋 گزارش‌های من', MY_TEACHERS: '👨‍🏫 مدرسان من', MY_TARGET: '🎯 حدانتظار من',
-  SKYROOM: '🖥 اسکای روم'
+  SKYROOM: '🖥 اسکای روم', DISTRICTS: '🏛 عملکرد نواحی', MEMBERS: '👥 اعضای نواحی'
 };
 
 // پیشنهادهای قدم ۴ (موضوع برنامه) — همکار می‌تواند موضوع دیگری هم بنویسد. ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند)؛ اضافه کردن به آخر فهرست مشکلی ندارد.
@@ -67,12 +67,17 @@ var SUBJECT_SUGGESTIONS = ['سواد رسانه عمومی', 'توانمندسا
 // نقش همکاران در هر شهرستان (ستون position برگه Users) — هنگام ثبت‌نام انتخاب می‌شود؛ تغییرِ بعدی فقط با ادمین.
 // «خواهر/برادر» (فایل اکسل و «📋 گزارش‌های من») از همین نقش تعیین می‌شود. «مسئول فضای مجازی» گزارش نمی‌فرستد و
 // در «گزارش‌های من» عملکرد برادران، خواهران یا تجمیعی ناحیه را می‌بیند. ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند).
-var POSITIONS = ['مسئول فضای مجازی', 'فرمانده گردان خواهر', 'مسئول نسرا خواهر', 'فرمانده گردان برادر', 'مسئول نسرا برادر'];
-// ترتیب نمایش دکمه‌های نقش (شماره‌های POSITIONS): فضای مجازی، فرمانده گردان برادر، نسرا برادر، فرمانده گردان خواهر، نسرا خواهر
-var POSITION_ORDER = [0, 3, 4, 1, 2];
-function positionButtons_(prefix, labelFn) { // یک دکمه در هر ردیف: prefix + شماره نقش
-  return POSITION_ORDER.map(function (i) { return [btn_(labelFn ? labelFn(i) : POSITIONS[i], prefix + i)]; });
+// «مدیر» (شماره ۵) نقش نظارتی استانی است: گزارش نمی‌فرستد، عملکرد و اعضای همه نواحی را می‌بیند و فقط ادمین آن را می‌دهد (در ثبت‌نام نیست).
+var POSITIONS = ['مسئول فضای مجازی', 'فرمانده گردان خواهر', 'مسئول نسرا خواهر', 'فرمانده گردان برادر', 'مسئول نسرا برادر', 'مدیر'];
+var MANAGER_POS = 5;
+// ترتیب نمایش دکمه‌های نقش (شماره‌های POSITIONS): فضای مجازی، فرمانده گردان برادر، نسرا برادر، فرمانده گردان خواهر، نسرا خواهر، مدیر
+var POSITION_ORDER = [0, 3, 4, 1, 2, 5];
+// نقش‌های ناحیه (ثبت‌نام و انتخاب نقش توسط خود همکار، خروجی اکسل کاربران هر ناحیه) — بدون «مدیر»
+var DISTRICT_POSITIONS = [0, 3, 4, 1, 2];
+function positionButtons_(prefix, labelFn, order) { // یک دکمه در هر ردیف: prefix + شماره نقش ؛ order پیش‌فرض: همه نقش‌ها
+  return (order || POSITION_ORDER).map(function (i) { return [btn_(labelFn ? labelFn(i) : POSITIONS[i], prefix + i)]; });
 }
+function isManager_(u) { return posIndex_(u) === MANAGER_POS; }
 function positionOf_(raw) { // متن نقش ← همان نام استاندارد (با تحمل نیم‌فاصله/فاصله/ی و ک عربی) یا ''
   var n = normCmp_(raw);
   if (!n) return '';
@@ -84,27 +89,40 @@ function canSubmitReports_(u) { return featureAllowed_(u, 'report'); }
 
 // ---------- 🔐 دسترسی نقش‌ها (پنل ← 🔐 دسترسی نقش‌ها — فقط سوپرادمین) ----------
 // امکانات منوی همکاران. ترتیب را عوض نکنید (دکمه‌های پنل با شماره کار می‌کنند).
-var PERM_KEYS = ['report', 'samples', 'myreports', 'teachers', 'target', 'sky'];
-var PERM_LABELS = ['📝 ارسال گزارش', '📚 نمونه گزارش‌ها', '📋 گزارش‌های من', '👨‍🏫 مدرسان من', '🎯 حدانتظار من', '🖥 اسکای روم'];
-// تنظیم اولیه: امکاناتِ بسته هر نقش (کلید = شماره نقش در POSITIONS) — همان قانون قبلی
-var PERM_DEFAULT_DENY = { '0': ['report'] };
+var PERM_KEYS = ['report', 'samples', 'myreports', 'teachers', 'target', 'sky', 'districts', 'members'];
+var PERM_LABELS = ['📝 ارسال گزارش', '📚 نمونه گزارش‌ها', '📋 گزارش‌های من', '👨‍🏫 مدرسان من', '🎯 حدانتظار من', '🖥 اسکای روم', '🏛 عملکرد نواحی', '👥 اعضای نواحی'];
+// امکاناتی که فقط «مدیر» دارد (برای نقش‌های دیگر نه در منو می‌آید نه در پنل دسترسی) ؛ «مدیر» هیچ‌وقت گزارش نمی‌فرستد
+var MANAGER_ONLY_KEYS = ['districts', 'members'];
+var MANAGER_NEVER_KEYS = ['report'];
+function permKeysFor_(posIdx) { // امکاناتی که در پنل «⚙️ دسترسی‌های هر نقش» برای این نقش قابل تغییرند
+  return PERM_KEYS.filter(function (k) { return posIdx === MANAGER_POS ? MANAGER_NEVER_KEYS.indexOf(k) === -1 : MANAGER_ONLY_KEYS.indexOf(k) === -1; });
+}
+// تنظیم اولیه: امکاناتِ بسته هر نقش (کلید = شماره نقش در POSITIONS) — همان قانون قبلی + مدیر فقط عملکرد/اعضای نواحی و نمونه گزارش‌ها
+var PERM_DEFAULT_DENY = { '0': ['report'], '5': ['report', 'myreports', 'teachers', 'target', 'sky'] };
 var ROLE_PERMS_OVERRIDE = null; // فقط runTests (تا تنظیم واقعی ادمین روی تست اثر نگذارد)
 // Settings.role_perms = {"شماره نقش": ["امکانِ بسته", …]} ؛ نبودِ آن یعنی تنظیم اولیه
 function rolePermsMap_() {
   if (ROLE_PERMS_OVERRIDE) return ROLE_PERMS_OVERRIDE;
   var raw = getSetting_('role_perms'), m = null;
   if (raw) { try { m = JSON.parse(raw); } catch (e) { m = null; } }
-  return m && typeof m === 'object' ? m : PERM_DEFAULT_DENY;
+  if (!(m && typeof m === 'object')) return PERM_DEFAULT_DENY;
+  Object.keys(PERM_DEFAULT_DENY).forEach(function (k) { if (!(k in m)) m[k] = PERM_DEFAULT_DENY[k].slice(); }); // نقشِ تازه (مثل مدیر) که هنوز تنظیم نشده ← تنظیم اولیه
+  return m;
 }
-function roleDenied_(posIdx, key) { var d = rolePermsMap_()[String(posIdx)]; return !!(d && d.indexOf(key) !== -1); }
+function roleDenied_(posIdx, key) {
+  if (posIdx === MANAGER_POS ? MANAGER_NEVER_KEYS.indexOf(key) !== -1 : MANAGER_ONLY_KEYS.indexOf(key) !== -1) return true;
+  var d = rolePermsMap_()[String(posIdx)];
+  return !!(d && d.indexOf(key) !== -1);
+}
 function posIndex_(u) { return POSITIONS.indexOf(positionOf_(u && u.position)); }
 // بدون نقش ← آزاد (نقشش هنگام استفاده پرسیده می‌شود) ؛ ادمینِ بدون ردیف کاربر هم آزاد
-function featureAllowed_(u, key) { var i = posIndex_(u); return i === -1 || !roleDenied_(i, key); }
+function featureAllowed_(u, key) { var i = posIndex_(u); return i === -1 ? MANAGER_ONLY_KEYS.indexOf(key) === -1 : !roleDenied_(i, key); }
 function noFeatureText_(key) { return '⛔️ بخش «' + PERM_LABELS[PERM_KEYS.indexOf(key)] + '» برای نقش شما فعال نیست.\nمنوی شما به‌روز شد 👇'; }
 // پیام «ارسال گزارش برای نقش شما نیست» — برای فضای مجازی همان متن قبلی
 function noReportRoleText_(u) {
   var pos = positionOf_(u && u.position);
   if (positionSide_(pos) === 'v' && featureAllowed_(u, 'myreports')) return TXT.NO_REPORT_ROLE;
+  if (positionSide_(pos) === 'm') return TXT.MANAGER_ROLE;
   return 'ℹ️ ارسال گزارش برای نقش شما' + (pos ? ' («' + pos + '»)' : '') + ' فعال نیست.' +
     (featureAllowed_(u, 'myreports') ? '\nعملکرد ناحیه را از «' + MENU.MY_REPORTS + '» ببینید.' : '');
 }
@@ -146,9 +164,10 @@ function submitLockText_(L) {
     (num_(L.until) ? '⏱ باز شدن خودکار: ' + lockUntilText_(L) : '⏱ زمان باز شدن بعداً اعلام می‌شود.') +
     '\n\nگزارش‌های قبلی شما مثل همیشه بررسی می‌شوند. اصلاح گزارش ردشده و ویرایش گزارش در انتظار بررسی آزاد است.';
 }
-function positionSide_(raw) { // 's' خواهر ، 'b' برادر ، 'v' فضای مجازی ، '' بدون نقش
+function positionSide_(raw) { // 's' خواهر ، 'b' برادر ، 'v' فضای مجازی ، 'm' مدیر ، '' بدون نقش
   var p = positionOf_(raw);
   if (!p) return '';
+  if (p === POSITIONS[MANAGER_POS]) return 'm';
   return p.indexOf('خواهر') !== -1 ? 's' : p.indexOf('برادر') !== -1 ? 'b' : 'v';
 }
 
@@ -193,6 +212,7 @@ var TXT = {
   ASK_ROLE_REG: '🎖 آخرین قدم: نقش خود را در شهرستان انتخاب کنید:',
   ASK_ROLE: '🎖 نقش خود را در شهرستان انتخاب کنید:\n(فقط همین یک بار پرسیده می‌شود؛ برای تغییرِ بعدی به ادمین بگویید.)',
   ROLE_USE_BUTTONS: 'لطفاً نقش خود را با یکی از دکمه‌های زیر انتخاب کنید:',
+  MANAGER_ROLE: 'ℹ️ نقش شما «مدیر» است؛ این نقش نظارتی است و ارسال گزارش ندارد.\n• 🏛 عملکرد نواحی: گزارش هر ناحیه به تفکیک ماه (برادران / خواهران / تجمیعی)\n• 👥 اعضای نواحی: همکاران هر ناحیه',
   NO_REPORT_ROLE: 'ℹ️ نقش شما «مسئول فضای مجازی» است و ارسال گزارش برای این نقش نیست.\nعملکرد برادران و خواهران ناحیه را از «📋 گزارش‌های من» ببینید.',
   REG_SENT: '✅ درخواست ثبت‌نام شما ارسال شد.\nپس از تایید ادمین، به شما پیام می‌دهم و منوی اصلی باز می‌شود. لطفاً صبور باشید 🙏',
   REG_WAIT: '⏳ درخواست ثبت‌نام شما هنوز در انتظار تایید ادمین است. پس از تایید به شما اطلاع می‌دهم.',
