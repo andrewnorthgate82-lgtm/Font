@@ -1032,7 +1032,7 @@ function runTests() {
     }
   });
 
-  check('۴۳) 🏆 مدرسان برتر: امتیاز از ۱۰۰ (حجم ۳۵، کیفیت ۳۰، اثرگذاری ۱۵، استمرار ۱۵، تنوع ۵)، شرط رتبه، ترتیب، متن و اکسل', function () {
+  check('۴۳) 🏆 مدرسان برتر: امتیاز از ۱۰۰ (حجم ۳۰، کیفیت ۱۰، اثرگذاری ۴۰، استمرار ۱۵، تنوع ۵)، شرط رتبه، ترتیب، متن و اکسل', function () {
     var cur = currentPeriod_(), p1 = prevJalaliMonth_(cur.jy, cur.jm), p2 = prevJalaliMonth_(p1.jy, p1.jm), S3 = activeSpan_(3);
     function rr(cid, iid, name, type, sub, p, score, ppl, st) {
       return { status: st || 'approved', city_id: cid, instructor_id: iid, instructor_name: name, class_type: type, class_sub: sub, event_year: p.jy, event_month: p.jm, event_day: 10, score: score, participants: ppl };
@@ -1048,22 +1048,26 @@ function runTests() {
       rr(7, 4, 'د', 'حضوری', '', cur, 5, 10), rr(7, 4, 'د', 'حضوری', '', cur, '', 10), rr(7, 4, 'د', 'مجازی', '', cur, '', 10),
       rr(8, 5, 'ه', 'حضوری', '', cur, 5, 99), rr(7, 9, 'غریبه', 'حضوری', '', cur, 1, 5, 'rejected')];
     var cities = [{ city_id: 7, name: 'نجف آباد' }, { city_id: 8, name: 'کاشان' }];
+    eq(TOP_PARTS.map(function (x) { return x[2]; }).join(','), '30,10,40,15,5', 'ضرایب جدید و جمع ۱۰۰');
     var R = topTeachers_(reps, ins, cities, S3);
-    eq(R.ranked.map(function (e) { return e.rank + '.' + e.name + ':' + e.score; }).join('|'), '1.الف:84|2.ج:77.3|3.ب:71.7', 'رتبه‌بندی و امتیاز');
-    var a = R.ranked[0];
+    eq(R.ranked.map(function (e) { return e.rank + '.' + e.name + ':' + e.score; }).join('|'), '1.ب:80|2.الف:74.2|3.ج:61.6', 'رتبه‌بندی و امتیاز');
+    var a = R.ranked[1];
     eq([round1_(a.parts.vol), round1_(a.parts.qual), round1_(a.parts.reach), round1_(a.parts.cons), round1_(a.parts.div), a.w, a.sN, a.avg, a.ppl, a.months, a.kinds].join(','),
-      '35,24,6.7,15,3.3,9,4,4,100,3,2', 'ریز امتیاز الف (ردشده امتیازدار در کیفیت، نه در فعالیت)');
+      '30,8,17.9,15,3.3,9,4,4,100,3,2', 'ریز امتیاز الف (ردشده امتیازدار در کیفیت، نه در فعالیت)');
     eq((R.waiting[7] || []).map(function (e) { return e.name; }).join(',') + '|' + Object.keys(R.byCity).join(','), 'د|7', 'د فعال با ۱ امتیاز ← بدون رتبه ؛ ه غیرفعال ؛ غریبه (فقط ردشده) نیامد');
     var tie = topTeachers_([rr(7, 1, 'الف', 'حضوری', '', cur, 4, 10), rr(7, 1, 'الف', 'حضوری', '', cur, 4, 10), rr(7, 2, 'ب', 'حضوری', '', cur, 5, 10), rr(7, 2, 'ب', 'حضوری', '', cur, 3, 10)], ins, cities, activeSpan_(1));
-    eq(tie.ranked.map(function (e) { return e.name + ':' + e.score; }).join('|'), 'الف:90.7|ب:90.7', 'امتیاز مساوی ← ترتیب پایدار (کیفیت مساوی، فعالیت مساوی، الفبا)');
+    eq(tie.ranked.map(function (e) { return e.name + ':' + e.score; }).join('|'), 'الف:94.7|ب:94.7', 'امتیاز مساوی ← ترتیب پایدار (کیفیت مساوی، فعالیت مساوی، الفبا)');
     var pt = topProvinceText_(R, S3);
-    ok(pt.indexOf('🏅 3 نفر اول از 3 مدرس رتبه‌دار:\n🥇 الف — نجف آباد — 84 از 100\n      3 فعالیت · ⭐️ 4 · 👥 100 نفر · 📆 3 از 3 ماه\n🥈 ج') !== -1 && pt.indexOf('⚪️ 1 مدرس فعال') !== -1, 'متن استان:\n' + pt);
+    ok(pt.indexOf('🏅 3 نفر اول از 3 مدرس رتبه‌دار:\n🥇 ب — نجف آباد — 80 از 100\n      3 فعالیت · ⭐️ 3.3 · 👥 500 نفر · 📆 2 از 3 ماه\n🥈 الف') !== -1 && pt.indexOf('⚪️ 1 مدرس فعال') !== -1, 'متن استان:\n' + pt);
     var ct = topCityText_(R, 7, 'نجف آباد', S3);
-    ok(ct.indexOf('🥉 ب — 71.7 از 100') !== -1 && ct.indexOf('· رتبه استان: 3') !== -1 && ct.indexOf('• د — 3 فعالیت، 1 امتیازدار') !== -1, 'متن ناحیه:\n' + ct);
+    ok(ct.indexOf('🥉 ج — 61.6 از 100') !== -1 && ct.indexOf('· رتبه استان: 3') !== -1 && ct.indexOf('• د — 3 فعالیت، 1 امتیازدار') !== -1, 'متن ناحیه:\n' + ct);
     ok(topCityText_(R, 8, 'کاشان', S3).indexOf('هنوز هیچ مدرسی') !== -1, 'ناحیه بدون رتبه');
+    var emptyReach = topTeachers_([rr(7, 1, 'الف', 'حضوری', '', cur, 5, 0), rr(7, 1, 'الف', 'حضوری', '', cur, 5, 0)], ins, cities, activeSpan_(1));
+    eq(emptyReach.ranked[0].parts.reach, 0, 'اثرگذاری بدون شرکت‌کننده صفر است');
     var sh = topSheets_(R, cities, S3, 0);
-    ok(sh.length === 2 && sh[0].rows.length === 3 && sh[0].cols.length === TOP_COLS.length && sh[0].rows[0].slice(0, 5).join(',') === '1,1,نجف آباد,الف,84' && sh[0].rows[0][15] === '3 از 3', 'برگه رتبه‌بندی استان');
-    eq(sh[1].rows.map(function (r) { return r.join(','); }).join('|'), '1,نجف آباد,3,1,الف,84,1|2,کاشان,0,0,,,', 'برگه خلاصه نواحی');
+    eq(sh[0].cols.slice(5, 10).map(function (x) { return x[0]; }).join('|'), 'حجم فعالیت (30)|کیفیت (10)|اثرگذاری (40)|استمرار (15)|تنوع (5)', 'ستون‌های اکسل و ضرایب');
+    ok(sh.length === 2 && sh[0].rows.length === 3 && sh[0].cols.length === TOP_COLS.length && sh[0].rows[0].slice(0, 5).join(',') === '1,1,نجف آباد,ب,80' && sh[0].rows[0][15] === '2 از 3', 'برگه رتبه‌بندی استان');
+    eq(sh[1].rows.map(function (r) { return r.join(','); }).join('|'), '1,نجف آباد,3,1,ب,80,1|2,کاشان,0,0,,,', 'برگه خلاصه نواحی');
     eq(topSheets_(R, cities, S3, 7).length, 1, 'اکسل یک ناحیه = یک برگه');
     var kb = [].concat.apply([], topSpanKb_().inline_keyboard).map(function (b) { return b.callback_data; });
     eq(kb.slice(0, 3).join('|'), 'A:tp:1|A:tp:3|A:tf:0', 'دو بازه و انتخاب ماه');

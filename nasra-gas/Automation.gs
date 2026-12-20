@@ -786,11 +786,11 @@ function sendActiveExcel_(chatId, months, cityId) {
 }
 
 // ---------- 🏆 مدرسان برتر (پنل ← مدرسان ← 🏆 مدرسان برتر ← بازه ← استان / ناحیه) ----------
-// امتیاز از ۱۰۰ = حجم فعالیت وزن‌دار ۳۵ + کیفیت ۳۰ + اثرگذاری ۱۵ + استمرار ۱۵ + تنوع ۵
+// امتیاز از ۱۰۰ = حجم فعالیت وزن‌دار ۳۰ + کیفیت ۱۰ + اثرگذاری ۴۰ + استمرار ۱۵ + تنوع ۵
 //   حجم فعالیت: واحد وزن‌دار ÷ بیشترینِ استان ؛ کیفیت: میانگین امتیاز ۱ تا ۵ (ردشده‌ها هم) ÷ ۵ ؛
 //   اثرگذاری: جذر جمع شرکت‌کنندگان کلاس‌ها ÷ بیشترینِ استان ؛ استمرار: ماه‌های دارای فعالیت ÷ ماه‌های بازه ؛ تنوع: نوع‌های فعالیت ÷ ۳
 // شرط رتبه: «فعال» در همان بازه + دست‌کم ۲ گزارش امتیازدار ؛ مساوی ← کیفیت بالاتر ← فعالیت بیشتر
-var TOP_PARTS = [['vol', 'حجم فعالیت', 35], ['qual', 'کیفیت', 30], ['reach', 'اثرگذاری', 15], ['cons', 'استمرار', 15], ['div', 'تنوع', 5]];
+var TOP_PARTS = [['vol', 'حجم فعالیت', 30], ['qual', 'کیفیت', 10], ['reach', 'اثرگذاری', 40], ['cons', 'استمرار', 15], ['div', 'تنوع', 5]];
 var TOP_MIN_SCORED = 2;
 var TOP_PROVINCE_N = 10;
 var TOP_HEAVY_PRODUCTS = ['کلیپ', 'پادکست', 'موشن گرافیک'];
@@ -822,8 +822,8 @@ function topTeachers_(reports, instructors, cities, S) {
   ranked.forEach(function (e) { maxW = Math.max(maxW, e.w); maxR = Math.max(maxR, Math.sqrt(e.ppl)); });
   ranked.forEach(function (e) {
     e.parts = {
-      vol: maxW ? 35 * e.w / maxW : 0, qual: 30 * e.avg / 5, reach: maxR ? 15 * Math.sqrt(e.ppl) / maxR : 0,
-      cons: 15 * e.months / S.months, div: 5 * e.kinds / 3
+      vol: maxW ? TOP_PARTS[0][2] * e.w / maxW : 0, qual: TOP_PARTS[1][2] * e.avg / 5, reach: maxR ? TOP_PARTS[2][2] * Math.sqrt(e.ppl) / maxR : 0,
+      cons: TOP_PARTS[3][2] * e.months / S.months, div: TOP_PARTS[4][2] * e.kinds / 3
     };
     e.score = round1_(e.parts.vol + e.parts.qual + e.parts.reach + e.parts.cons + e.parts.div);
   });
@@ -837,7 +837,7 @@ function topTeachers_(reports, instructors, cities, S) {
 }
 function topHead_(S) {
   return ['🗓 بازه ' + S.fa + ': ' + S.range,
-    '📐 امتیاز از ۱۰۰: حجم فعالیت ۳۵ ، کیفیت ۳۰ ، اثرگذاری ۱۵ ، استمرار ۱۵ ، تنوع ۵',
+    '📐 امتیاز از ۱۰۰: حجم فعالیت ۳۰ ، کیفیت ۱۰ ، اثرگذاری ۴۰ ، استمرار ۱۵ ، تنوع ۵',
     '✅ شرط رتبه: مدرس فعال این بازه (دست‌کم ' + S.need + ' فعالیت) + دست‌کم ' + TOP_MIN_SCORED + ' گزارش امتیازدار',
     S.isCurrent === false ? '' : '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'].filter(function (x) { return x; });
 }
@@ -869,7 +869,7 @@ function topCityText_(R, cityId, cityName, S) {
   return text.length > 3900 ? text.slice(0, 3850) + '\n…\n(فهرست کامل در فایل اکسل)' : text;
 }
 var TOP_COLS = [['رتبه استان', 10], ['رتبه ناحیه', 10], ['ناحیه', 18], ['نام مدرس / تولید کننده', 28], ['امتیاز کل (از 100)', 14],
-  ['حجم فعالیت (35)', 13], ['کیفیت (30)', 11], ['اثرگذاری (15)', 12], ['استمرار (15)', 12], ['تنوع (5)', 10],
+  ['حجم فعالیت (30)', 13], ['کیفیت (10)', 11], ['اثرگذاری (40)', 12], ['استمرار (15)', 12], ['تنوع (5)', 10],
   ['تعداد فعالیت', 11], ['واحد وزن‌دار', 11], ['میانگین امتیاز', 12], ['گزارش امتیازدار', 13], ['شرکت‌کنندگان', 12], ['ماه‌های فعال', 11], ['نوع‌های فعالیت', 12]];
 var TOP_SUM_COLS = [['ردیف', 7], ['ناحیه', 20], ['مدرسان رتبه‌دار', 14], ['فعالِ بدون رتبه', 14], ['برترین مدرس ناحیه', 28], ['امتیاز', 10], ['رتبه استان', 11]];
 function topSheets_(R, cities, S, cityId) {
@@ -879,7 +879,7 @@ function topSheets_(R, cities, S, cityId) {
       round1_(e.parts.cons), round1_(e.parts.div), e.total, e.w, round1_(e.avg), e.sN, e.ppl, e.months + ' از ' + S.months, e.kinds];
   });
   var city = cityId ? cities.filter(function (c) { return num_(c.city_id) === num_(cityId); })[0] : null;
-  var title = 'مدرسان برتر ' + (city ? 'ناحیه ' + city.name : 'استان') + ' — بازه ' + S.fa + ' (' + S.range + ') — امتیاز از ۱۰۰: حجم فعالیت ۳۵، کیفیت ۳۰، اثرگذاری ۱۵، استمرار ۱۵، تنوع ۵';
+  var title = 'مدرسان برتر ' + (city ? 'ناحیه ' + city.name : 'استان') + ' — بازه ' + S.fa + ' (' + S.range + ') — امتیاز از ۱۰۰: حجم فعالیت ۳۰، کیفیت ۱۰، اثرگذاری ۴۰، استمرار ۱۵، تنوع ۵';
   var sheet = { name: 'مدرسان برتر', title: title, cols: TOP_COLS, rows: rows };
   if (city) return [sheet];
   var sum = cities.map(function (c, k) {

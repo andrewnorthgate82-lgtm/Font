@@ -99,7 +99,7 @@ rep(29, 1, 'علی رضایی', 'کنش مدرسان', 0, { class_sub: '#پژو�
 rep(6, 5, 'رضا اردستانی', 'مجازی', 1, { score: '4', participants: '80' }); rep(6, 5, 'رضا اردستانی', 'مجازی', 2, { score: '4', participants: '20' });
 C.readTable_('Reports'); C.bustCache_();
 r = click('A:tb');
-ok(/امتیاز هر مدرس از ۱۰۰/.test(r.s.p.text) && btns(r.s).slice(0, 3).map(b => b.callback_data).join('|') === 'A:tp:1|A:tp:3|A:tf:0', 'برتر: دو بازه و انتخاب ماه');
+ok(/حجم فعالیت ۳۰/.test(r.s.p.text) && /کیفیت ۱۰/.test(r.s.p.text) && /اثرگذاری ۴۰/.test(r.s.p.text) && btns(r.s).slice(0, 3).map(b => b.callback_data).join('|') === 'A:tp:1|A:tp:3|A:tf:0', 'برتر: دو بازه و انتخاب ماه');
 r = click('A:tp:3'); txt = r.s.p.text;
 ok(txt.startsWith('🏆 مدرسان برتر — استان') && /🥇 .+ — .+ — [\d.]+ از 100/.test(txt) && txt.includes('زهرا احمدی — نجف آباد') && txt.includes('علی رضایی — نجف آباد') && txt.includes('رضا اردستانی — اردستان') && !txt.includes('حسن کریمی'), 'برترین‌های استان:\n' + txt);
 ok(txt.includes('🏅 3 نفر اول از 3 مدرس رتبه‌دار') && btns(r.s).map(b => b.callback_data).join('|') === 'A:tn:3|A:tz:3:0|A:tb|A:m', 'دکمه‌های استان: ' + btns(r.s).map(b => b.callback_data).join('|'));
@@ -112,7 +112,7 @@ ok(btns(r.s).map(b => b.callback_data).join('|') === 'A:tz:3:29|A:tn:3|A:tp:3|A:
 r = click('A:tz:3:29'); doc = r.calls.find(c => c.method === 'sendDocument');
 ok(doc && /^مدرسان برتر نجف آباد - ۳ ماهه اخیر - تا /.test(doc.p.document.getName()) && /2 مدرس رتبه‌دار/.test(doc.p.caption) && !doc.p.document.parts.some(p => p.n === 'xl/worksheets/sheet2.xml'), 'اکسل برتر ناحیه: ' + (doc && doc.p.caption));
 sheet = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet1.xml').c;
-ok(sheet && sheet.includes('حجم فعالیت (35)') && sheet.includes('زهرا احمدی') && sheet.includes('3 از 3'), 'ستون‌های ریز امتیاز');
+ok(sheet && sheet.includes('حجم فعالیت (30)') && sheet.includes('کیفیت (10)') && sheet.includes('اثرگذاری (40)') && sheet.includes('زهرا احمدی') && sheet.includes('3 از 3'), 'ستون‌های ریز امتیاز');
 r = click('A:tz:3:0'); doc = r.calls.find(c => c.method === 'sendDocument');
 const t2 = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet2.xml').c;
 ok(doc && /^مدرسان برتر استان/.test(doc.p.document.getName()) && t2 && t2.includes('اردستان') && t2.includes('برترین مدرس ناحیه'), 'اکسل برتر استان: رتبه‌بندی + خلاصه نواحی');
