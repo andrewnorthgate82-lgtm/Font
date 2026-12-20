@@ -273,7 +273,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۱۰ — مدرسان برتر (به‌همراه فرم کوتاه‌تر و تاپیک‌های گروه)';
+var CODE_VERSION = 'نسخه ۱۱ — انتخاب ماه مدرسان برتر';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -292,8 +292,8 @@ var INSTALL_MARKERS = [
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_', 'handleDistrictsCb_', 'handleMembersCb_', 'districtMembersText_']],
   ['ReportForm', ['startReport_', 'showStep_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
-  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleTopTeachersCb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
-  ['Automation', ['installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_', 'topTeachers_', 'topWeight_', 'sendTopExcel_']],
+  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleTopTeachersCb_', 'topMonthKb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
+  ['Automation', ['installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_', 'topTeachers_', 'topWeight_', 'sendTopExcel_', 'topSpan_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_', 'handleTopicCommand_', 'handleTopicCb_', 'topicsStatusText_']],
   ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
   ['Tests', ['runTests']]
@@ -317,7 +317,7 @@ var INSTALL_CONTENT = [
   ['Caption', 'buildCaption_', "'💢 نام عملیات', f.operation_name || 'ندارد')]);"], ['ReportForm', 'submitReport_', "place: has('act')"], ['Automation', 'excelSheets_', 'EMPOWER_ORG_XL'],
   ['Review', 'sendReportToReview_', "groupThread_('review')"], ['Registration', 'submitRegistration_', "groupThread_('join')"], ['Skyroom', 'submitSkyRequest_', "groupThread_('sky')"],
   ['Automation', 'pendingAlert_', "groupThread_('review')"], ['Telegram', 'routeGroupMessage_', '/topic'], ['Telegram', 'routeCallback_', "'gt:'"], ['Setup', 'handleStatus_', 'topicsStatusText_'], ['Automation', 'teacherActivity_', 'e.sSum'], ['Admin', 'handleAdminCb_', 'handleTopTeachersCb_'], ['Admin', 'teachersMenuKb_', 'A:tb'],
-  ['Tests', 'runTests', '۴۳)']
+  ['Admin', 'topSpanKb_', 'A:tf:0'], ['Admin', 'handleAdminCb_', "p === 'tf'"], ['Automation', 'teacherActivity_', 'S.rolling'], ['Automation', 'sendTopExcel_', 'topSpan_'], ['Tests', 'runTests', '۴۳)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

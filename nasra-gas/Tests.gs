@@ -1066,8 +1066,10 @@ function runTests() {
     eq(sh[1].rows.map(function (r) { return r.join(','); }).join('|'), '1,نجف آباد,3,1,الف,84,1|2,کاشان,0,0,,,', 'برگه خلاصه نواحی');
     eq(topSheets_(R, cities, S3, 7).length, 1, 'اکسل یک ناحیه = یک برگه');
     var kb = [].concat.apply([], topSpanKb_().inline_keyboard).map(function (b) { return b.callback_data; });
-    eq(kb.slice(0, 4).join('|'), 'A:tp:1|A:tp:3|A:tp:6|A:tp:12', 'چهار بازه');
-    ['A:tb', 'A:tp:12', 'A:tn:12', 'A:tq:12:32', 'A:tz:12:32', 'A:tn:12:0'].forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64 && d.indexOf('A:') === 0, 'دکمه ' + d); });
+    eq(kb.slice(0, 3).join('|'), 'A:tp:1|A:tp:3|A:tf:0', 'دو بازه و انتخاب ماه');
+    var token = 'm' + cur.jy + pad2_(cur.jm), selected = topSpan_(token);
+    ok(selected && selected.months === 1 && selected.from === periodRange_(cur.jy, cur.jm).from && !topSpan_('m140513') && !topSpan_('6'), 'انتخاب ماه و اعتبارسنجی');
+    ['A:tb', 'A:tf:0', 'A:tp:3', 'A:tn:3', 'A:tq:m140501:32', 'A:tz:m140501:32', 'A:tn:m140501:0'].forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64 && d.indexOf('A:') === 0, 'دکمه ' + d); });
   });
 
   ROLE_PERMS_OVERRIDE = null;

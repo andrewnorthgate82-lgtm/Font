@@ -654,6 +654,29 @@ function activeSpan_(months) {
   return { months: num_(months), periods: list, need: num_(months), from: a, to: b, fa: ACTIVE_SPAN_FA[months],
     range: 'از ' + a + ' تا ' + b, curName: JALALI_MONTHS[cur.jm - 1] };
 }
+// بازه برترین‌ها: دو بازه اخیر یا یک دوره ماهانه مشخص (۲۱ تا ۲۰)
+function topSpan_(token) {
+  token = String(token || '');
+  if (token === '1' || token === '3') {
+    var count = Number(token), today = todayJalali_(), bounds = [], list = [];
+    for (var i = count; i >= 0; i--) {
+      var y0 = today.jy, m0 = today.jm - i;
+      while (m0 < 1) { m0 += 12; y0--; }
+      bounds.push(j2d_(y0, m0, Math.min(today.jd, daysInJalaliMonth_(y0, m0))));
+    }
+    for (var j = 0; j < count; j++) list.push({ jy: 1, jm: j + 1, start: bounds[j] + 1, end: bounds[j + 1] });
+    var f = d2j_(bounds[0] + 1), from = formatJalali_(f.jy, f.jm, f.jd), to = formatJalali_(today.jy, today.jm, today.jd);
+    return { months: count, periods: list, need: count, from: from, to: to, fa: ACTIVE_SPAN_FA[count] + ' اخیر',
+      range: 'از ' + from + ' تا ' + to, rolling: true, isCurrent: false };
+  }
+  if (!/^m\d{6}$/.test(token)) return null;
+  var n = Number(token.slice(1)), y = Math.floor(n / 100), m = n % 100, cur = currentPeriod_();
+  if (y < 1300 || m < 1 || m > 12 || n > cur.jy * 100 + cur.jm) return null;
+  var range = periodRange_(y, m);
+  return { months: 1, periods: [{ jy: y, jm: m }], need: 1, from: range.from, to: range.to,
+    fa: JALALI_MONTHS[m - 1] + ' ' + y, range: 'از ' + range.from + ' تا ' + range.to,
+    curName: JALALI_MONTHS[cur.jm - 1], isCurrent: y === cur.jy && m === cur.jm, topSelected: true };
+}
 // نتیجه هر ناحیه: { cityId: [ {key, name, disabled, total, c, p, per:{yyyymm:n}, active} ] }
 // همه مدرسان فهرست ناحیه (در فرم فعال) می‌آیند، حتی بدون فعالیت ؛ مدرسِ غیرفعال‌شده یا نامِ خارج از فهرست فقط اگر فعالیتی داشته باشد.
 function teacherActivity_(reports, instructors, S) {
@@ -673,6 +696,11 @@ function teacherActivity_(reports, instructors, S) {
   // صاحب فعالیت گزارش: اول شناسه مدرس (همان ناحیه)، بعد نام یکسان‌شده در همان ناحیه، وگرنه همان نام
   function owner(r) {
     var kind = ACTIVE_KIND[cleanType_(r.class_type)], per = reportPeriodOfRow_(r);
+    if (S.rolling) {
+      var d = reportEventDate_(r), day = d && j2d_(d.jy, d.jm, d.jd);
+      per = S.periods.filter(function (p) { return day >= p.start && day <= p.end; })[0];
+    }
+    if (S.topSelected && S.isCurrent) { var dt = reportEventDate_(r); if (dt && dateKey_(dt.jy, dt.jm, dt.jd) > todayKey_()) return null; }
     if (!kind || !per || !pk[per.jy * 100 + per.jm]) return null;
     var cid = num_(r.city_id), name = String(r.instructor_name || '').trim(), t = byId[num_(r.instructor_id)];
     if (!t || num_(t.city_id) !== cid) t = name ? byNorm[cid + '|' + normCmp_(name)] : null;
@@ -811,7 +839,7 @@ function topHead_(S) {
   return ['🗓 بازه ' + S.fa + ': ' + S.range,
     '📐 امتیاز از ۱۰۰: حجم فعالیت ۳۵ ، کیفیت ۳۰ ، اثرگذاری ۱۵ ، استمرار ۱۵ ، تنوع ۵',
     '✅ شرط رتبه: مدرس فعال این بازه (دست‌کم ' + S.need + ' فعالیت) + دست‌کم ' + TOP_MIN_SCORED + ' گزارش امتیازدار',
-    '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'];
+    S.isCurrent === false ? '' : '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'].filter(function (x) { return x; });
 }
 function topBadge_(n) { return TOP_MEDALS[n - 1] || (n + '.'); }
 function topLine_(e, rank, withCity, S) {
@@ -861,7 +889,7 @@ function topSheets_(R, cities, S, cityId) {
   return [sheet, { name: 'خلاصه نواحی', title: title, cols: TOP_SUM_COLS, rows: sum }];
 }
 function sendTopExcel_(chatId, months, cityId) {
-  var S = activeSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
+  var S = topSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
   if (!S || (cityId && !city)) return null;
   var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), cities, S), sheets = topSheets_(R, cities, S, cityId);
   var fileName = safeFileName_('مدرسان برتر ' + (city ? city.name : 'استان') + ' - ' + S.fa + ' - تا ' + S.to.replace(/\//g, '-')) + '.xlsx';

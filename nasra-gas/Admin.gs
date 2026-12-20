@@ -342,7 +342,7 @@ function handleAdminCb_(cb, s, data) {
   // مدرسان: سه دکمه «📊 مدرسان فعال»، «🏆 مدرسان برتر» و «🏙 انتخاب ناحیه» (مدیریت: افزودن، تغییر نام، غیرفعال‌کردن)
   if (p === 't') { tgAnswerCb_(cb.id); panelOut_(chatId, mid, TEACHERS_MENU_TEXT, teachersMenuKb_()); return; }
   if (p === 'tv' || p === 'tw' || p === 'tx' || p === 'ty') { handleActiveTeachersCb_(cb, chatId, mid, p, a, b); return; }
-  if (p === 'tb' || p === 'tp' || p === 'tn' || p === 'tq' || p === 'tz') { handleTopTeachersCb_(cb, chatId, mid, p, a, b); return; } // 🏆 مدرسان برتر
+  if (p === 'tb' || p === 'tf' || p === 'tp' || p === 'tn' || p === 'tq' || p === 'tz') { handleTopTeachersCb_(cb, chatId, mid, p, a, b); return; } // 🏆 مدرسان برتر
   if (p === 'tl') {
     tgAnswerCb_(cb.id);
     var counts = {};
@@ -1134,27 +1134,49 @@ function handleActiveTeachersCb_(cb, chatId, mid, p, a, b) {
 }
 // 🏆 مدرسان برتر: A:tb بازه ← A:tp:m برترین‌های استان ← A:tn:m ناحیه‌ها ← A:tq:m:cid رتبه‌بندی ناحیه ← A:tz:m:cid اکسل (cid=0 استان)
 function topSpanKb_() {
-  var rows = [ACTIVE_SPANS.slice(0, 2), ACTIVE_SPANS.slice(2)].map(function (r) { return r.map(function (m) { return btn_(ACTIVE_SPAN_FA[m], 'A:tp:' + m); }); });
-  return ikb_(rows.concat([[btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]]));
+  return ikb_([[btn_('یک ماهه', 'A:tp:1'), btn_('۳ ماهه', 'A:tp:3')],
+    [btn_('🗓 انتخاب ماه', 'A:tf:0')], [btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]]);
+}
+function topMonthKb_(year) {
+  var cur = currentPeriod_(), y = Number(year) || cur.jy, rows = [], row = [];
+  for (var m = 1; m <= 12; m++) {
+    if (y * 100 + m > cur.jy * 100 + cur.jm) break;
+    row.push(btn_(JALALI_MONTHS[m - 1], 'A:tp:m' + y + pad2_(m)));
+    if (row.length === 3) { rows.push(row); row = []; }
+  }
+  if (row.length) rows.push(row);
+  var nav = [];
+  if (y > 1300) nav.push(btn_('⬅️ سال قبل', 'A:tf:' + (y - 1)));
+  if (y < cur.jy) nav.push(btn_('سال بعد ➡️', 'A:tf:' + (y + 1)));
+  if (nav.length) rows.push(nav);
+  rows.push([btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]);
+  return ikb_(rows);
 }
 function handleTopTeachersCb_(cb, chatId, mid, p, a, b) {
   if (p === 'tb') {
     tgAnswerCb_(cb.id);
-    panelOut_(chatId, mid, '🏆 مدرسان برتر\nبازه را انتخاب کنید (بازه تا پایان ماه جاری است؛ هر ماه = ۲۱ ماه قبل تا ۲۰ همان ماه):\n\n' +
+    panelOut_(chatId, mid, '🏆 مدرسان برتر\nبازه را انتخاب کنید: یک ماهه و ۳ ماهه تا امروز محاسبه می‌شوند؛ در انتخاب ماه، دوره ۲۱ تا ۲۰ ملاک است.\n\n' +
       '📐 امتیاز هر مدرس از ۱۰۰:\n• 📚 حجم فعالیت ۳۵ (حضوری، توانمندسازی حضوری، پژوهش و کلیپ/پادکست/موشن ۳ واحد؛ بقیه ۲ واحد)\n' +
       '• ⭐️ کیفیت ۳۰ (میانگین امتیاز ۱ تا ۵ گزارش‌ها، ردشده‌ها هم)\n• 👥 اثرگذاری ۱۵ (شرکت‌کنندگان کلاس‌ها)\n• 📆 استمرار ۱۵ (چند ماه از بازه فعالیت داشته)\n• 🎨 تنوع ۵ (کلاس، تولید محتوا، کنش مدرس)\n\n' +
       '✅ شرط رتبه: مدرس فعال همان بازه + دست‌کم ' + TOP_MIN_SCORED + ' گزارش امتیازدار.', topSpanKb_());
     return;
   }
-  var S = activeSpan_(a), cityId = p === 'tn' ? 0 : num_(b), city = cityId ? getCityById_(cityId) : null;
+  if (p === 'tf') {
+    var cur = currentPeriod_(), year = Number(a) || cur.jy;
+    if (!/^\d+$/.test(String(a)) || year < 1300 || year > cur.jy) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '🗓 انتخاب ماه — سال ' + year + '\nماه موردنظر را انتخاب کنید (هر دوره از ۲۱ ماه قبل تا ۲۰ همان ماه است):', topMonthKb_(year));
+    return;
+  }
+  var S = topSpan_(a), cityId = p === 'tn' ? 0 : num_(b), city = cityId ? getCityById_(cityId) : null;
   if (!S || ((p === 'tq' || cityId) && !city)) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
   if (p === 'tz') {
     tgAnswerCb_(cb.id, 'در حال ساخت فایل اکسل…');
-    if (!sendTopExcel_(chatId, S.months, cityId)) tgSend_(chatId, '⚠️ ارسال فایل اکسل ناموفق بود؛ دوباره امتحان کنید.');
+    if (!sendTopExcel_(chatId, a, cityId)) tgSend_(chatId, '⚠️ ارسال فایل اکسل ناموفق بود؛ دوباره امتحان کنید.');
     return;
   }
   tgAnswerCb_(cb.id);
-  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), getCities_(), S), m = S.months;
+  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), getCities_(), S), m = a;
   if (p === 'tp') {
     panelOut_(chatId, mid, topProvinceText_(R, S), ikb_([[btn_('🏙 برترین‌های هر ناحیه', 'A:tn:' + m)], [btn_('📥 فایل اکسل استان', 'A:tz:' + m + ':0')],
       [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]]));
