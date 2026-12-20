@@ -664,19 +664,38 @@ function teacherActivity_(reports, instructors, S) {
     byNorm[num_(t.city_id) + '|' + String(t.name_norm || normCmp_(t.name))] = t;
   });
   function entry(cid, key, name, disabled) {
-    if (!idx[key]) { idx[key] = { key: key, name: name, disabled: !!disabled, total: 0, c: 0, p: 0, k: 0, per: {}, active: false }; (out[cid] = out[cid] || []).push(idx[key]); }
+    if (!idx[key]) {
+      idx[key] = { key: key, cid: cid, name: name, disabled: !!disabled, total: 0, c: 0, p: 0, k: 0, per: {}, active: false, w: 0, ppl: 0, sN: 0, sSum: 0 };
+      (out[cid] = out[cid] || []).push(idx[key]);
+    }
     return idx[key];
+  }
+  // صاحب فعالیت گزارش: اول شناسه مدرس (همان ناحیه)، بعد نام یکسان‌شده در همان ناحیه، وگرنه همان نام
+  function owner(r) {
+    var kind = ACTIVE_KIND[cleanType_(r.class_type)], per = reportPeriodOfRow_(r);
+    if (!kind || !per || !pk[per.jy * 100 + per.jm]) return null;
+    var cid = num_(r.city_id), name = String(r.instructor_name || '').trim(), t = byId[num_(r.instructor_id)];
+    if (!t || num_(t.city_id) !== cid) t = name ? byNorm[cid + '|' + normCmp_(name)] : null;
+    if (!t && !name) return null;
+    return t ? { kind: kind, per: per, cid: num_(t.city_id), key: 'i' + num_(t.instructor_id), name: String(t.name), disabled: String(t.is_active) === '0' }
+      : { kind: kind, per: per, cid: cid, key: 'n' + cid + '|' + normCmp_(name), name: name, disabled: false };
   }
   instructors.forEach(function (t) { if (String(t.is_active) !== '0') entry(num_(t.city_id), 'i' + num_(t.instructor_id), String(t.name)); });
   reports.forEach(function (r) {
     if (r.status !== 'approved') return;
-    var kind = ACTIVE_KIND[String(r.class_type || '').replace(/^#/, '')], per = reportPeriodOfRow_(r);
-    if (!kind || !per || !pk[per.jy * 100 + per.jm]) return;
-    var cid = num_(r.city_id), name = String(r.instructor_name || '').trim(), t = byId[num_(r.instructor_id)];
-    if (!t || num_(t.city_id) !== cid) t = name ? byNorm[cid + '|' + normCmp_(name)] : null;
-    if (!t && !name) return;
-    var e = t ? entry(num_(t.city_id), 'i' + num_(t.instructor_id), String(t.name), String(t.is_active) === '0') : entry(cid, 'n' + cid + '|' + normCmp_(name), name, false);
-    e.total++; e[kind]++; e.per[per.jy * 100 + per.jm] = (e.per[per.jy * 100 + per.jm] || 0) + 1;
+    var o = owner(r);
+    if (!o) return;
+    var e = entry(o.cid, o.key, o.name, o.disabled), pm = o.per.jy * 100 + o.per.jm;
+    e.total++; e[o.kind]++; e.per[pm] = (e.per[pm] || 0) + 1;
+    e.w += topWeight_(r); // 🏆 مدرسان برتر: واحد وزن‌دار
+    if (o.kind === 'c') e.ppl += num_(r.participants);
+    if (num_(r.score)) { e.sN++; e.sSum += num_(r.score); }
+  });
+  // گزارش ردشده امتیازدار فقط در «کیفیت» (میانگین امتیاز) حساب می‌شود — مثل نمره ماهانه ؛ فقط برای کسی که در فهرست هست
+  reports.forEach(function (r) {
+    if (r.status !== 'rejected' || !num_(r.score)) return;
+    var o = owner(r), e = o && idx[o.key];
+    if (e) { e.sN++; e.sSum += num_(r.score); }
   });
   Object.keys(out).forEach(function (cid) {
     out[cid].forEach(function (e) { e.active = e.total >= S.need; });
@@ -736,6 +755,122 @@ function sendActiveExcel_(chatId, months, cityId) {
   var rows = sheets[sheets.length - 1].rows, act = rows.filter(function (r) { return r[3].indexOf('فعال') === 0; }).length;
   return tgSendDocument_(chatId, blob, cut_('📥 مدرسان فعال — ' + (city ? city.name : 'همه نواحی') + '\n🗓 بازه ' + S.fa + ': ' + S.range +
     '\n✅ ' + act + ' فعال از ' + rows.length + ' نفر (معیار: دست‌کم ' + S.need + ' فعالیت)' + (city ? '' : '\n(برگه ۱: خلاصه نواحی؛ برگه ۲: همه مدرسان)'), 1000));
+}
+
+// ---------- 🏆 مدرسان برتر (پنل ← مدرسان ← 🏆 مدرسان برتر ← بازه ← استان / ناحیه) ----------
+// امتیاز از ۱۰۰ = حجم فعالیت وزن‌دار ۳۵ + کیفیت ۳۰ + اثرگذاری ۱۵ + استمرار ۱۵ + تنوع ۵
+//   حجم فعالیت: واحد وزن‌دار ÷ بیشترینِ استان ؛ کیفیت: میانگین امتیاز ۱ تا ۵ (ردشده‌ها هم) ÷ ۵ ؛
+//   اثرگذاری: جذر جمع شرکت‌کنندگان کلاس‌ها ÷ بیشترینِ استان ؛ استمرار: ماه‌های دارای فعالیت ÷ ماه‌های بازه ؛ تنوع: نوع‌های فعالیت ÷ ۳
+// شرط رتبه: «فعال» در همان بازه + دست‌کم ۲ گزارش امتیازدار ؛ مساوی ← کیفیت بالاتر ← فعالیت بیشتر
+var TOP_PARTS = [['vol', 'حجم فعالیت', 35], ['qual', 'کیفیت', 30], ['reach', 'اثرگذاری', 15], ['cons', 'استمرار', 15], ['div', 'تنوع', 5]];
+var TOP_MIN_SCORED = 2;
+var TOP_PROVINCE_N = 10;
+var TOP_HEAVY_PRODUCTS = ['کلیپ', 'پادکست', 'موشن گرافیک'];
+var TOP_MEDALS = ['🥇', '🥈', '🥉'];
+// ضریب هر گزارش: حضوری ۳ ، مجازی ۲ ، توانمندسازی حضوری ۳ / مجازی ۲ ، کنش پژوهش ۳ / تبلیغ ۲ ، تولید کلیپ/پادکست/موشن ۳ / بقیه ۲
+function topWeight_(r) {
+  var t = cleanType_(r.class_type), sub = String(r.class_sub || '').replace(/^#/, '').replace(/_/g, ' ').trim();
+  if (t === 'حضوری') return 3;
+  if (t === 'مجازی') return 2;
+  if (t === 'توانمندسازی') return sub === 'مجازی' ? 2 : 3;
+  if (t === 'کنش مدرسان') return sub === 'پژوهش' ? 3 : 2;
+  if (t === 'تولیدات') return TOP_HEAVY_PRODUCTS.indexOf(sub) !== -1 ? 3 : 2;
+  return 0;
+}
+// خروجی: { ranked: [...] (رتبه استان) ، byCity: {cid: [...]} ، waiting: {cid: [...]} فعالِ بدون رتبه }
+function topTeachers_(reports, instructors, cities, S) {
+  var res = teacherActivity_(reports, instructors, S), cname = {}, all = [], ranked = [], byCity = {}, waiting = {};
+  cities.forEach(function (c) { cname[num_(c.city_id)] = c.name; });
+  Object.keys(res).forEach(function (cid) { res[cid].forEach(function (e) { e.city = cname[num_(cid)] || ''; all.push(e); }); });
+  all.forEach(function (e) {
+    if (!e.active) return;
+    if (e.sN < TOP_MIN_SCORED) { (waiting[e.cid] = waiting[e.cid] || []).push(e); return; }
+    e.avg = e.sSum / e.sN;
+    e.months = S.periods.filter(function (p) { return e.per[p.jy * 100 + p.jm]; }).length;
+    e.kinds = (e.c ? 1 : 0) + (e.p ? 1 : 0) + (e.k ? 1 : 0);
+    ranked.push(e);
+  });
+  var maxW = 0, maxR = 0;
+  ranked.forEach(function (e) { maxW = Math.max(maxW, e.w); maxR = Math.max(maxR, Math.sqrt(e.ppl)); });
+  ranked.forEach(function (e) {
+    e.parts = {
+      vol: maxW ? 35 * e.w / maxW : 0, qual: 30 * e.avg / 5, reach: maxR ? 15 * Math.sqrt(e.ppl) / maxR : 0,
+      cons: 15 * e.months / S.months, div: 5 * e.kinds / 3
+    };
+    e.score = round1_(e.parts.vol + e.parts.qual + e.parts.reach + e.parts.cons + e.parts.div);
+  });
+  ranked.sort(function (a, b) { return (b.score - a.score) || (b.avg - a.avg) || (b.total - a.total) || a.name.localeCompare(b.name, 'fa'); });
+  ranked.forEach(function (e, i) {
+    e.rank = i + 1;
+    (byCity[e.cid] = byCity[e.cid] || []).push(e);
+    e.cityRank = byCity[e.cid].length;
+  });
+  return { ranked: ranked, byCity: byCity, waiting: waiting };
+}
+function topHead_(S) {
+  return ['🗓 بازه ' + S.fa + ': ' + S.range,
+    '📐 امتیاز از ۱۰۰: حجم فعالیت ۳۵ ، کیفیت ۳۰ ، اثرگذاری ۱۵ ، استمرار ۱۵ ، تنوع ۵',
+    '✅ شرط رتبه: مدرس فعال این بازه (دست‌کم ' + S.need + ' فعالیت) + دست‌کم ' + TOP_MIN_SCORED + ' گزارش امتیازدار',
+    '⏳ ماه جاری (' + S.curName + ') هنوز تمام نشده؛ فعالیت‌هایش تا امروز حساب شده است.'];
+}
+function topBadge_(n) { return TOP_MEDALS[n - 1] || (n + '.'); }
+function topLine_(e, rank, withCity, S) {
+  return topBadge_(rank) + ' ' + (e.disabled ? '🚫 ' : '') + e.name + (withCity ? ' — ' + e.city : '') + ' — ' + e.score + ' از 100\n' +
+    '      ' + e.total + ' فعالیت · ⭐️ ' + round1_(e.avg) + ' · 👥 ' + e.ppl + ' نفر · 📆 ' + e.months + ' از ' + S.months + ' ماه';
+}
+function topProvinceText_(R, S) {
+  var L = ['🏆 مدرسان برتر — استان'].concat(topHead_(S), ['']);
+  if (!R.ranked.length) L.push('— هنوز هیچ مدرسی شرایط رتبه‌بندی را ندارد.');
+  else {
+    L.push('🏅 ' + Math.min(TOP_PROVINCE_N, R.ranked.length) + ' نفر اول از ' + R.ranked.length + ' مدرس رتبه‌دار:');
+    R.ranked.slice(0, TOP_PROVINCE_N).forEach(function (e) { L.push(topLine_(e, e.rank, true, S)); });
+  }
+  var wait = 0;
+  Object.keys(R.waiting).forEach(function (cid) { wait += R.waiting[cid].length; });
+  if (wait) L.push('', '⚪️ ' + wait + ' مدرس فعال به‌خاطر کمتر از ' + TOP_MIN_SCORED + ' گزارش امتیازدار رتبه نگرفتند.');
+  return L.join('\n');
+}
+function topCityText_(R, cityId, cityName, S) {
+  var list = R.byCity[num_(cityId)] || [], wait = R.waiting[num_(cityId)] || [];
+  var L = ['🏆 مدرسان برتر — ' + cityName].concat(topHead_(S), ['']);
+  if (!list.length) L.push('— در این ناحیه هنوز هیچ مدرسی شرایط رتبه‌بندی را ندارد.');
+  list.forEach(function (e) { L.push(topLine_(e, e.cityRank, false, S) + ' · رتبه استان: ' + e.rank); });
+  if (wait.length) L.push('', '⚪️ فعال ولی بدون رتبه (کمتر از ' + TOP_MIN_SCORED + ' گزارش امتیازدار):', wait.map(function (e) { return '• ' + e.name + ' — ' + e.total + ' فعالیت، ' + e.sN + ' امتیازدار'; }).join('\n'));
+  if (list.some(function (e) { return e.disabled; })) L.push('', '🚫 = در فهرست مدرسان غیرفعال شده (در فرم دیده نمی‌شود) ولی در این بازه فعالیت داشته است.');
+  var text = L.join('\n');
+  return text.length > 3900 ? text.slice(0, 3850) + '\n…\n(فهرست کامل در فایل اکسل)' : text;
+}
+var TOP_COLS = [['رتبه استان', 10], ['رتبه ناحیه', 10], ['ناحیه', 18], ['نام مدرس / تولید کننده', 28], ['امتیاز کل (از 100)', 14],
+  ['حجم فعالیت (35)', 13], ['کیفیت (30)', 11], ['اثرگذاری (15)', 12], ['استمرار (15)', 12], ['تنوع (5)', 10],
+  ['تعداد فعالیت', 11], ['واحد وزن‌دار', 11], ['میانگین امتیاز', 12], ['گزارش امتیازدار', 13], ['شرکت‌کنندگان', 12], ['ماه‌های فعال', 11], ['نوع‌های فعالیت', 12]];
+var TOP_SUM_COLS = [['ردیف', 7], ['ناحیه', 20], ['مدرسان رتبه‌دار', 14], ['فعالِ بدون رتبه', 14], ['برترین مدرس ناحیه', 28], ['امتیاز', 10], ['رتبه استان', 11]];
+function topSheets_(R, cities, S, cityId) {
+  var list = cityId ? (R.byCity[num_(cityId)] || []) : R.ranked;
+  var rows = list.map(function (e) {
+    return [e.rank, e.cityRank, e.city, e.name + (e.disabled ? ' (حذف از فرم)' : ''), e.score, round1_(e.parts.vol), round1_(e.parts.qual), round1_(e.parts.reach),
+      round1_(e.parts.cons), round1_(e.parts.div), e.total, e.w, round1_(e.avg), e.sN, e.ppl, e.months + ' از ' + S.months, e.kinds];
+  });
+  var city = cityId ? cities.filter(function (c) { return num_(c.city_id) === num_(cityId); })[0] : null;
+  var title = 'مدرسان برتر ' + (city ? 'ناحیه ' + city.name : 'استان') + ' — بازه ' + S.fa + ' (' + S.range + ') — امتیاز از ۱۰۰: حجم فعالیت ۳۵، کیفیت ۳۰، اثرگذاری ۱۵، استمرار ۱۵، تنوع ۵';
+  var sheet = { name: 'مدرسان برتر', title: title, cols: TOP_COLS, rows: rows };
+  if (city) return [sheet];
+  var sum = cities.map(function (c, k) {
+    var l = R.byCity[num_(c.city_id)] || [], best = l[0];
+    return [k + 1, c.name, l.length, (R.waiting[num_(c.city_id)] || []).length, best ? best.name : '', best ? best.score : '', best ? best.rank : ''];
+  });
+  return [sheet, { name: 'خلاصه نواحی', title: title, cols: TOP_SUM_COLS, rows: sum }];
+}
+function sendTopExcel_(chatId, months, cityId) {
+  var S = activeSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
+  if (!S || (cityId && !city)) return null;
+  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), cities, S), sheets = topSheets_(R, cities, S, cityId);
+  var fileName = safeFileName_('مدرسان برتر ' + (city ? city.name : 'استان') + ' - ' + S.fa + ' - تا ' + S.to.replace(/\//g, '-')) + '.xlsx';
+  var parts = xlsxBook_(sheets);
+  var blob = Utilities.zip(parts.map(function (p) { return Utilities.newBlob(p.content, 'application/xml', p.name); }), fileName);
+  blob.setContentType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  var n = sheets[0].rows.length, first = n ? sheets[0].rows[0] : null;
+  return tgSendDocument_(chatId, blob, cut_('📥 مدرسان برتر — ' + (city ? city.name : 'استان') + '\n🗓 بازه ' + S.fa + ': ' + S.range +
+    '\n🏅 ' + n + ' مدرس رتبه‌دار' + (first ? '\n🥇 ' + first[3] + ' — ' + first[4] + ' از 100' : '') + (city ? '' : '\n(برگه ۱: رتبه‌بندی استان؛ برگه ۲: خلاصه نواحی)'), 1000));
 }
 
 // ---------- بکاپ ----------

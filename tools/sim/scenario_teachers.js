@@ -1,4 +1,4 @@
-// سناریو: پنل ← 👨‍🏫 مدرسان ← 📊 مدرسان فعال (بازه ۱/۳/۶/۱۲ ماهه ← ناحیه ← فعال/غیرفعال + اکسل) و 🏙 انتخاب ناحیه (مدیریت قبلی)
+// سناریو: پنل ← 👨‍🏫 مدرسان ← 📊 مدرسان فعال (بازه ۱/۳/۶/۱۲ ماهه ← ناحیه ← فعال/غیرفعال + اکسل) ، 🏆 مدرسان برتر (استان / ناحیه / اکسل) و 🏙 انتخاب ناحیه (مدیریت قبلی)
 const { makeEnv } = require('./stubs');
 const env = makeEnv(), C = env.ctx;
 C.setup(); C.installPhase4(); env.props.GAS_KEY = 'K';
@@ -42,7 +42,7 @@ C.bustCache_();
 
 // ---------- منوی مدرسان ----------
 let r = click('A:t:0');
-ok(btns(r.s).map(b => b.text + '=' + b.callback_data).join('|') === '📊 مدرسان فعال=A:tv|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'دو دکمه منوی مدرسان: ' + btns(r.s).map(b => b.text).join('|'));
+ok(btns(r.s).map(b => b.text + '=' + b.callback_data).join('|') === '📊 مدرسان فعال=A:tv|🏆 مدرسان برتر=A:tb|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'سه دکمه منوی مدرسان: ' + btns(r.s).map(b => b.text).join('|'));
 r = click('A:tl:0');
 ok(/مدیریت مدرسان/.test(r.s.p.text) && btns(r.s).some(b => b.callback_data === 'A:tc:6:0' && /\(1\)/.test(b.text)) && btns(r.s).some(b => b.callback_data === 'A:tl:1') && btns(r.s).some(b => b.callback_data === 'A:t'), 'انتخاب ناحیه = مدیریت قبلی با صفحه‌بندی و بازگشت');
 r = click('A:tl:2'); ok(btns(r.s).some(b => b.callback_data === 'A:tc:29:0' && /\(3\)/.test(b.text)), 'نجف آباد صفحه ۳ با ۳ مدرس در فرم');
@@ -90,6 +90,34 @@ r = click('A:tw:5');
 ok(r.answers === 1 && !r.s, 'بازه نامعتبر ← فقط پیام کوتاه');
 r = click('A:tx:3:999');
 ok(r.answers === 1 && !r.s, 'ناحیه نامعتبر ← فقط پیام کوتاه');
+
+// ---------- 🏆 مدرسان برتر ----------
+// امتیاز ادمین و شرکت‌کننده: زهرا ۵ فعالیت (۲ امتیازدار) ، علی ۴ (۲ امتیازدار) ، رضا (اردستان) ۳ (۳ امتیازدار) ، حسن فقط ردشده امتیازدار
+rep(29, 2, 'زهرا احمدی', 'حضوری', 0, { score: '5', participants: '30' }); rep(29, 2, 'زهرا احمدی', 'حضوری', 1, { score: '4', participants: '50' });
+rep(29, 1, 'علی رضایی', 'کنش مدرسان', 0, { class_sub: '#پژوهش', score: '3' }); rep(29, 1, 'علی رضایی', 'حضوری', 2, { score: '5', participants: '200' });
+rep(6, 5, 'رضا اردستانی', 'مجازی', 1, { score: '4', participants: '80' }); rep(6, 5, 'رضا اردستانی', 'مجازی', 2, { score: '4', participants: '20' });
+C.readTable_('Reports'); C.bustCache_();
+r = click('A:tb');
+ok(/امتیاز هر مدرس از ۱۰۰/.test(r.s.p.text) && btns(r.s).slice(0, 4).map(b => b.callback_data).join('|') === 'A:tp:1|A:tp:3|A:tp:6|A:tp:12', 'برتر: توضیح امتیاز + چهار بازه');
+r = click('A:tp:3'); txt = r.s.p.text;
+ok(txt.startsWith('🏆 مدرسان برتر — استان') && /🥇 .+ — .+ — [\d.]+ از 100/.test(txt) && txt.includes('زهرا احمدی — نجف آباد') && txt.includes('علی رضایی — نجف آباد') && txt.includes('رضا اردستانی — اردستان') && !txt.includes('حسن کریمی'), 'برترین‌های استان:\n' + txt);
+ok(txt.includes('🏅 3 نفر اول از 3 مدرس رتبه‌دار') && btns(r.s).map(b => b.callback_data).join('|') === 'A:tn:3|A:tz:3:0|A:tb|A:m', 'دکمه‌های استان: ' + btns(r.s).map(b => b.callback_data).join('|'));
+r = click('A:tn:3');
+const tc = btns(r.s).filter(b => /^A:tq:3:/.test(b.callback_data));
+ok(tc.length === 32 && tc.some(b => b.callback_data === 'A:tq:3:29' && /\(2\)/.test(b.text)) && tc.some(b => b.callback_data === 'A:tq:3:6' && /\(1\)/.test(b.text)), 'نواحی با تعداد رتبه‌دار');
+r = click('A:tq:3:29'); txt = r.s.p.text;
+ok(txt.startsWith('🏆 مدرسان برتر — نجف آباد') && /🥇 (زهرا احمدی|علی رضایی) — [\d.]+ از 100/.test(txt) && /🥈/.test(txt) && !/🥉/.test(txt) && txt.includes('رتبه استان:') && !txt.includes('اردستانی'), 'رتبه‌بندی ناحیه:\n' + txt);
+ok(btns(r.s).map(b => b.callback_data).join('|') === 'A:tz:3:29|A:tn:3|A:tp:3|A:m', 'دکمه‌های ناحیه');
+r = click('A:tz:3:29'); doc = r.calls.find(c => c.method === 'sendDocument');
+ok(doc && /^مدرسان برتر نجف آباد - ۳ ماهه - تا /.test(doc.p.document.getName()) && /2 مدرس رتبه‌دار/.test(doc.p.caption) && !doc.p.document.parts.some(p => p.n === 'xl/worksheets/sheet2.xml'), 'اکسل برتر ناحیه: ' + (doc && doc.p.caption));
+sheet = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet1.xml').c;
+ok(sheet && sheet.includes('حجم فعالیت (35)') && sheet.includes('زهرا احمدی') && sheet.includes('3 از 3'), 'ستون‌های ریز امتیاز');
+r = click('A:tz:3:0'); doc = r.calls.find(c => c.method === 'sendDocument');
+const t2 = doc && doc.p.document.parts.find(p => p.n === 'xl/worksheets/sheet2.xml').c;
+ok(doc && /^مدرسان برتر استان/.test(doc.p.document.getName()) && t2 && t2.includes('اردستان') && t2.includes('برترین مدرس ناحیه'), 'اکسل برتر استان: رتبه‌بندی + خلاصه نواحی');
+r = click('A:tq:3:999'); ok(r.answers === 1 && !r.s, 'ناحیه نامعتبر');
+r = click('A:tp:5'); ok(r.answers === 1 && !r.s, 'بازه نامعتبر');
+r = click('A:tp:1'); ok(/هنوز هیچ مدرسی شرایط رتبه‌بندی را ندارد|🥇/.test(r.s.p.text), 'یک ماهه');
 
 ok(errs().length === 0, 'خطای ثبت‌شده: ' + errs().join(' | '));
 console.log('teachers scenario: ' + pass + '/' + (pass + fail));

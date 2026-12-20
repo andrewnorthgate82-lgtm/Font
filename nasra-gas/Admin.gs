@@ -339,9 +339,10 @@ function handleAdminCb_(cb, s, data) {
   }
   if (p === 'uQ') { setUserPosition_(cb, chatId, num_(a), b, mid); return; }
 
-  // مدرسان: دو دکمه «📊 مدرسان فعال» و «🏙 انتخاب ناحیه» (مدیریت: افزودن، تغییر نام، غیرفعال‌کردن)
+  // مدرسان: سه دکمه «📊 مدرسان فعال»، «🏆 مدرسان برتر» و «🏙 انتخاب ناحیه» (مدیریت: افزودن، تغییر نام، غیرفعال‌کردن)
   if (p === 't') { tgAnswerCb_(cb.id); panelOut_(chatId, mid, TEACHERS_MENU_TEXT, teachersMenuKb_()); return; }
   if (p === 'tv' || p === 'tw' || p === 'tx' || p === 'ty') { handleActiveTeachersCb_(cb, chatId, mid, p, a, b); return; }
+  if (p === 'tb' || p === 'tp' || p === 'tn' || p === 'tq' || p === 'tz') { handleTopTeachersCb_(cb, chatId, mid, p, a, b); return; } // 🏆 مدرسان برتر
   if (p === 'tl') {
     tgAnswerCb_(cb.id);
     var counts = {};
@@ -1091,9 +1092,9 @@ function adminCitiesKb_(pickPrefix, navPrefix, page, tailRows, suffixFn, counts,
 }
 
 // ---------- مدرسان ----------
-var TEACHERS_MENU_TEXT = '👨‍🏫 مدرسان\n• 📊 مدرسان فعال: چه کسانی در بازه یک ماهه، ۳ ماهه، ۶ ماهه یا یک ساله کلاس، نشست یا تولید محتوا داشته‌اند\n• 🏙 انتخاب ناحیه: افزودن، تغییر نام یا غیرفعال‌کردن مدرسان';
+var TEACHERS_MENU_TEXT = '👨‍🏫 مدرسان\n• 📊 مدرسان فعال: چه کسانی در بازه یک ماهه، ۳ ماهه، ۶ ماهه یا یک ساله به حد فعال رسیده‌اند (کلاس، نشست، تولید محتوا یا کنش مدرس)\n• 🏆 مدرسان برتر: رتبه‌بندی مدرسان با امتیاز از ۱۰۰ (حجم فعالیت، کیفیت، اثرگذاری، استمرار و تنوع)\n• 🏙 انتخاب ناحیه: افزودن، تغییر نام یا غیرفعال‌کردن مدرسان';
 function teachersMenuKb_() {
-  return ikb_([[btn_('📊 مدرسان فعال', 'A:tv')], [btn_('🏙 انتخاب ناحیه', 'A:tl:0')], homeRow_()]);
+  return ikb_([[btn_('📊 مدرسان فعال', 'A:tv')], [btn_('🏆 مدرسان برتر', 'A:tb')], [btn_('🏙 انتخاب ناحیه', 'A:tl:0')], homeRow_()]);
 }
 // 📊 مدرسان فعال: A:tv بازه ← A:tw:m ناحیه‌ها ← A:tx:m:cid فهرست ناحیه ← A:ty:m:cid اکسل (cid=0 همه نواحی)
 function activeSpanKb_() {
@@ -1104,7 +1105,7 @@ function handleActiveTeachersCb_(cb, chatId, mid, p, a, b) {
   if (p === 'tv') {
     tgAnswerCb_(cb.id);
     panelOut_(chatId, mid, '📊 مدرسان فعال\nبازه را انتخاب کنید (بازه تا پایان ماه جاری است؛ هر ماه = ۲۱ ماه قبل تا ۲۰ همان ماه):\n' +
-      '✅ مدرس فعال = دست‌کم به تعداد ماه‌های بازه فعالیت (کلاس، نشست یا تولید محتوا)؛ مثلاً ۳ ماهه ← دست‌کم ۳ فعالیت.', activeSpanKb_());
+      '✅ مدرس فعال = دست‌کم به تعداد ماه‌های بازه فعالیت (کلاس، نشست، تولید محتوا یا کنش مدرس)؛ مثلاً ۳ ماهه ← دست‌کم ۳ فعالیت.', activeSpanKb_());
     return;
   }
   var S = activeSpan_(a), cityId = num_(b), city = cityId ? getCityById_(cityId) : null;
@@ -1130,6 +1131,44 @@ function handleActiveTeachersCb_(cb, chatId, mid, p, a, b) {
   panelOut_(chatId, mid, ['📊 مدرسان فعال — همه نواحی'].concat(activeHead_(S), ['', '👥 جمع: ' + act + ' مدرس فعال از ' + all + ' نفر', 'ناحیه را انتخاب کنید (عدد داخل پرانتز = مدرسان فعال):']).join('\n'),
     adminCitiesKb_('A:tx:' + S.months + ':', 'A:tw:' + S.months + ':', 0, [[btn_('📥 فایل اکسل همه نواحی', 'A:ty:' + S.months + ':0')],
       [btn_('↩️ بازه دیگر', 'A:tv'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 40));
+}
+// 🏆 مدرسان برتر: A:tb بازه ← A:tp:m برترین‌های استان ← A:tn:m ناحیه‌ها ← A:tq:m:cid رتبه‌بندی ناحیه ← A:tz:m:cid اکسل (cid=0 استان)
+function topSpanKb_() {
+  var rows = [ACTIVE_SPANS.slice(0, 2), ACTIVE_SPANS.slice(2)].map(function (r) { return r.map(function (m) { return btn_(ACTIVE_SPAN_FA[m], 'A:tp:' + m); }); });
+  return ikb_(rows.concat([[btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]]));
+}
+function handleTopTeachersCb_(cb, chatId, mid, p, a, b) {
+  if (p === 'tb') {
+    tgAnswerCb_(cb.id);
+    panelOut_(chatId, mid, '🏆 مدرسان برتر\nبازه را انتخاب کنید (بازه تا پایان ماه جاری است؛ هر ماه = ۲۱ ماه قبل تا ۲۰ همان ماه):\n\n' +
+      '📐 امتیاز هر مدرس از ۱۰۰:\n• 📚 حجم فعالیت ۳۵ (حضوری، توانمندسازی حضوری، پژوهش و کلیپ/پادکست/موشن ۳ واحد؛ بقیه ۲ واحد)\n' +
+      '• ⭐️ کیفیت ۳۰ (میانگین امتیاز ۱ تا ۵ گزارش‌ها، ردشده‌ها هم)\n• 👥 اثرگذاری ۱۵ (شرکت‌کنندگان کلاس‌ها)\n• 📆 استمرار ۱۵ (چند ماه از بازه فعالیت داشته)\n• 🎨 تنوع ۵ (کلاس، تولید محتوا، کنش مدرس)\n\n' +
+      '✅ شرط رتبه: مدرس فعال همان بازه + دست‌کم ' + TOP_MIN_SCORED + ' گزارش امتیازدار.', topSpanKb_());
+    return;
+  }
+  var S = activeSpan_(a), cityId = p === 'tn' ? 0 : num_(b), city = cityId ? getCityById_(cityId) : null;
+  if (!S || ((p === 'tq' || cityId) && !city)) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
+  if (p === 'tz') {
+    tgAnswerCb_(cb.id, 'در حال ساخت فایل اکسل…');
+    if (!sendTopExcel_(chatId, S.months, cityId)) tgSend_(chatId, '⚠️ ارسال فایل اکسل ناموفق بود؛ دوباره امتحان کنید.');
+    return;
+  }
+  tgAnswerCb_(cb.id);
+  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), getCities_(), S), m = S.months;
+  if (p === 'tp') {
+    panelOut_(chatId, mid, topProvinceText_(R, S), ikb_([[btn_('🏙 برترین‌های هر ناحیه', 'A:tn:' + m)], [btn_('📥 فایل اکسل استان', 'A:tz:' + m + ':0')],
+      [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]]));
+    return;
+  }
+  if (p === 'tq') {
+    panelOut_(chatId, mid, topCityText_(R, cityId, city.name, S), ikb_([[btn_('📥 فایل اکسل این ناحیه', 'A:tz:' + m + ':' + cityId)],
+      [btn_('↩️ نواحی', 'A:tn:' + m), btn_('🏆 برترین‌های استان', 'A:tp:' + m)], [btn_('🏠 پنل اصلی', 'A:m')]]));
+    return;
+  }
+  var counts = {}; // A:tn ← ناحیه‌ها با تعداد مدرسان رتبه‌دار
+  Object.keys(R.byCity).forEach(function (cid) { counts[num_(cid)] = R.byCity[cid].length; });
+  panelOut_(chatId, mid, ['🏙 مدرسان برتر هر ناحیه'].concat(topHead_(S), ['', 'ناحیه را انتخاب کنید (عدد داخل پرانتز = مدرسان رتبه‌دار):']).join('\n'),
+    adminCitiesKb_('A:tq:' + m + ':', 'A:tn:' + m + ':', 0, [[btn_('🏆 برترین‌های استان', 'A:tp:' + m)], [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 40));
 }
 function getInstructorAny_(iid) {
   return findOne_('Instructors', function (r) { return num_(r.instructor_id) === num_(iid); });

@@ -88,7 +88,7 @@ ok(sent.length === 1 && sent[0].p.reply_markup.keyboard, 'پیام رسید + م
 
 // ---------- /status ----------
 calls = msg(500, '/status');
-ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۹/.test(texts(calls)), '/status: سطر قفل و نسخه');
+ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۱۰/.test(texts(calls)), '/status: سطر قفل و نسخه');
 
 // ---------- باز شدن خودکار ----------
 const L = JSON.parse(C.getSetting_('submit_lock')); L.until = today; C.setSetting_('submit_lock', JSON.stringify(L), '');

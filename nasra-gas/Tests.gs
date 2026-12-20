@@ -1,5 +1,5 @@
 // Tests.gs — تست‌های پذیرش فاز ۱ تا ۴. در ویرایشگر Apps Script تابع runTests را Run کنید؛
-// در Execution log باید خروجی «42 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
+// در Execution log باید خروجی «43 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
 // تست‌های ۱۲ تا ۱۶ مال پنل مدیریت فاز ۲ (Admin.gs)، ۱۷ تا ۲۰ مال خودکارهای فاز ۳ و ۲۱ تا ۲۳ مال فاز ۴ (دوره ۲۱ تا ۲۰، نقش‌ها، اکسل) هستند؛
 // هیچ‌کدام پیامی به تلگرام نمی‌فرستند و به Google Drive دست نمی‌زنند.
 // نکته: پس از هر به‌روزرسانی کد، یک بار setup()‎ را هم Run کنید (بی‌خطر و تکراری است) تا فرمت متنی ستون‌ها اعمال شود.
@@ -827,7 +827,7 @@ function runTests() {
 
   check('۳۵) 👨‍🏫 مدرسان فعال: بازه ۱/۳/۶/۱۲ ماهه با ماه جاری، معیار = فعالیت‌ها ≥ تعداد ماه‌ها، فعال/غیرفعال + اکسل', function () {
     eq(teachersMenuKb_().inline_keyboard.map(function (r) { return r.map(function (b) { return b.text + '=' + b.callback_data; }).join(','); }).join('|'),
-      '📊 مدرسان فعال=A:tv|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'منوی مدرسان: فقط دو دکمه');
+      '📊 مدرسان فعال=A:tv|🏆 مدرسان برتر=A:tb|🏙 انتخاب ناحیه=A:tl:0|🏠 پنل اصلی=A:m', 'منوی مدرسان: فعال، برتر، انتخاب ناحیه');
     eq([].concat.apply([], activeSpanKb_().inline_keyboard).slice(0, 4).map(function (b) { return b.callback_data; }).join('|'), 'A:tw:1|A:tw:3|A:tw:6|A:tw:12', 'چهار بازه');
     ok(activeSpan_(2) === null && activeSpan_('x') === null, 'بازه نامعتبر ← null');
     var cur = currentPeriod_(), S3 = activeSpan_(3), S1 = activeSpan_(1), p2 = prevJalaliMonth_(prevJalaliMonth_(cur.jy, cur.jm).jy, prevJalaliMonth_(cur.jy, cur.jm).jm);
@@ -1030,6 +1030,44 @@ function runTests() {
       TG_CTX = ctx;
       setSetting_('review_group_id', saved.g || '', ''); setSetting_('topic_review', saved.r || '', ''); setSetting_('topic_join', saved.j || '', ''); setSetting_('topic_sky', saved.k || '', '');
     }
+  });
+
+  check('۴۳) 🏆 مدرسان برتر: امتیاز از ۱۰۰ (حجم ۳۵، کیفیت ۳۰، اثرگذاری ۱۵، استمرار ۱۵، تنوع ۵)، شرط رتبه، ترتیب، متن و اکسل', function () {
+    var cur = currentPeriod_(), p1 = prevJalaliMonth_(cur.jy, cur.jm), p2 = prevJalaliMonth_(p1.jy, p1.jm), S3 = activeSpan_(3);
+    function rr(cid, iid, name, type, sub, p, score, ppl, st) {
+      return { status: st || 'approved', city_id: cid, instructor_id: iid, instructor_name: name, class_type: type, class_sub: sub, event_year: p.jy, event_month: p.jm, event_day: 10, score: score, participants: ppl };
+    }
+    eq([rr(7, 1, '', 'حضوری', '', cur), rr(7, 1, '', 'مجازی', '', cur), rr(7, 1, '', 'توانمندسازی', 'مجازی', cur), rr(7, 1, '', 'توانمندسازی', 'حضوری', cur), rr(7, 1, '', 'کنش مدرسان', '#پژوهش', cur),
+      rr(7, 1, '', 'کنش مدرسان', '#تبلیغ', cur), rr(7, 1, '', 'تولیدات', '#موشن_گرافیک', cur), rr(7, 1, '', 'تولیدات', '#پوستر', cur), rr(7, 1, '', 'خلاقانه', '#بنر', cur)].map(topWeight_).join(','),
+      '3,2,2,3,3,2,3,2,0', 'ضریب هر نوع');
+    var ins = [['الف', 7], ['ب', 7], ['ج', 7], ['د', 7], ['ه', 8]].map(function (x, i) { return { instructor_id: i + 1, city_id: x[1], name: x[0], name_norm: normCmp_(x[0]), is_active: '1' }; });
+    var reps = [
+      rr(7, 1, 'الف', 'حضوری', '', cur, 5, 40), rr(7, 1, 'الف', 'حضوری', '', p1, 4, 60), rr(7, 1, 'الف', 'تولیدات', '#کلیپ', p2, 5, ''), rr(7, 1, 'الف', 'حضوری', '', cur, 2, 10, 'rejected'),
+      rr(7, 2, 'ب', 'مجازی', '', cur, 3, 400), rr(7, 2, 'ب', 'مجازی', '', cur, 3, 100), rr(7, 2, 'ب', 'کنش مدرسان', '#تبلیغ', p1, 4, ''),
+      rr(7, 3, 'ج', 'حضوری', '', cur, 5, 20), rr(7, 3, 'ج', 'حضوری', '', cur, 5, 20), rr(7, 3, 'ج', 'توانمندسازی', 'حضوری', cur, '', 30),
+      rr(7, 4, 'د', 'حضوری', '', cur, 5, 10), rr(7, 4, 'د', 'حضوری', '', cur, '', 10), rr(7, 4, 'د', 'مجازی', '', cur, '', 10),
+      rr(8, 5, 'ه', 'حضوری', '', cur, 5, 99), rr(7, 9, 'غریبه', 'حضوری', '', cur, 1, 5, 'rejected')];
+    var cities = [{ city_id: 7, name: 'نجف آباد' }, { city_id: 8, name: 'کاشان' }];
+    var R = topTeachers_(reps, ins, cities, S3);
+    eq(R.ranked.map(function (e) { return e.rank + '.' + e.name + ':' + e.score; }).join('|'), '1.الف:84|2.ج:77.3|3.ب:71.7', 'رتبه‌بندی و امتیاز');
+    var a = R.ranked[0];
+    eq([round1_(a.parts.vol), round1_(a.parts.qual), round1_(a.parts.reach), round1_(a.parts.cons), round1_(a.parts.div), a.w, a.sN, a.avg, a.ppl, a.months, a.kinds].join(','),
+      '35,24,6.7,15,3.3,9,4,4,100,3,2', 'ریز امتیاز الف (ردشده امتیازدار در کیفیت، نه در فعالیت)');
+    eq((R.waiting[7] || []).map(function (e) { return e.name; }).join(',') + '|' + Object.keys(R.byCity).join(','), 'د|7', 'د فعال با ۱ امتیاز ← بدون رتبه ؛ ه غیرفعال ؛ غریبه (فقط ردشده) نیامد');
+    var tie = topTeachers_([rr(7, 1, 'الف', 'حضوری', '', cur, 4, 10), rr(7, 1, 'الف', 'حضوری', '', cur, 4, 10), rr(7, 2, 'ب', 'حضوری', '', cur, 5, 10), rr(7, 2, 'ب', 'حضوری', '', cur, 3, 10)], ins, cities, activeSpan_(1));
+    eq(tie.ranked.map(function (e) { return e.name + ':' + e.score; }).join('|'), 'الف:90.7|ب:90.7', 'امتیاز مساوی ← ترتیب پایدار (کیفیت مساوی، فعالیت مساوی، الفبا)');
+    var pt = topProvinceText_(R, S3);
+    ok(pt.indexOf('🏅 3 نفر اول از 3 مدرس رتبه‌دار:\n🥇 الف — نجف آباد — 84 از 100\n      3 فعالیت · ⭐️ 4 · 👥 100 نفر · 📆 3 از 3 ماه\n🥈 ج') !== -1 && pt.indexOf('⚪️ 1 مدرس فعال') !== -1, 'متن استان:\n' + pt);
+    var ct = topCityText_(R, 7, 'نجف آباد', S3);
+    ok(ct.indexOf('🥉 ب — 71.7 از 100') !== -1 && ct.indexOf('· رتبه استان: 3') !== -1 && ct.indexOf('• د — 3 فعالیت، 1 امتیازدار') !== -1, 'متن ناحیه:\n' + ct);
+    ok(topCityText_(R, 8, 'کاشان', S3).indexOf('هنوز هیچ مدرسی') !== -1, 'ناحیه بدون رتبه');
+    var sh = topSheets_(R, cities, S3, 0);
+    ok(sh.length === 2 && sh[0].rows.length === 3 && sh[0].cols.length === TOP_COLS.length && sh[0].rows[0].slice(0, 5).join(',') === '1,1,نجف آباد,الف,84' && sh[0].rows[0][15] === '3 از 3', 'برگه رتبه‌بندی استان');
+    eq(sh[1].rows.map(function (r) { return r.join(','); }).join('|'), '1,نجف آباد,3,1,الف,84,1|2,کاشان,0,0,,,', 'برگه خلاصه نواحی');
+    eq(topSheets_(R, cities, S3, 7).length, 1, 'اکسل یک ناحیه = یک برگه');
+    var kb = [].concat.apply([], topSpanKb_().inline_keyboard).map(function (b) { return b.callback_data; });
+    eq(kb.slice(0, 4).join('|'), 'A:tp:1|A:tp:3|A:tp:6|A:tp:12', 'چهار بازه');
+    ['A:tb', 'A:tp:12', 'A:tn:12', 'A:tq:12:32', 'A:tz:12:32', 'A:tn:12:0'].forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64 && d.indexOf('A:') === 0, 'دکمه ' + d); });
   });
 
   ROLE_PERMS_OVERRIDE = null;
