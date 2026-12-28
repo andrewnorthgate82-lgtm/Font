@@ -336,7 +336,7 @@ function routePrivateMessage_(msg) {
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
   if (text === MENU.MY_TARGET) { menuMyTarget_(msg); return; }
-  if (text === MENU.SKYROOM || text === '🖥 اسکای روم') { if (denyEmployee_(msg.chat.id, msg.from.id)) bellMenu_(msg.chat.id); return; }
+  if (text === MENU.SKYROOM || text === '🖥 اسکای روم') { if (denyEmployee_(msg.chat.id, msg.from.id)) { if (text === '🖥 اسکای روم') tgSend_(chatId, 'منوی شما به‌روز شد ✅', mainMenuKb_(tg)); bellMenu_(msg.chat.id); } return; }
   if (text === MENU.DISTRICTS) { menuDistricts_(msg); return; } // 🏛 مدیر
   if (text === MENU.MEMBERS) { menuMembers_(msg); return; } // 👥 مدیر
 

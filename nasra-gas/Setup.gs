@@ -273,7 +273,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۱۴ — درخواست کلاس بل‌میت';
+var CODE_VERSION = 'نسخه ۱۵ — درخواست کلاس بل‌میت';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -301,6 +301,7 @@ var INSTALL_MARKERS = [
 ];
 // تغییرهایی که تابع تازه‌ای نساخته‌اند (فقط داخل تابع یا ثابت قبلی‌اند): [فایل، نام تابع/ثابت، تکه‌ای که در نسخه تازه هست]
 var INSTALL_CONTENT = [
+  ['Tests', 'runTests', 'فرم بدون عنوان'], ['BellMeet', 'bellShow_', 'bm:today'], ['BellMeet', 'bellSubmit_', 'کلاس جدید امروز'], ['Telegram', 'routePrivateMessage_', 'منوی شما به‌روز شد'],
   ['Config', 'MENU', 'درخواست کلاس'], ['Config', 'SHEETS', 'duration_minutes'], ['Telegram', 'routeCallback_', 'bellCb_'], ['Automation', 'ensureAutomationTriggers_', 'bellDailyJobs'], ['BellMeet', 'bellSubmit_', 'bellFree_'],
   ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'], ['Config', 'MENU', 'SKYROOM'], ['Config', 'SHEETS', 'ClassRequests'],
   ['Caption', 'formFlow_', 'target'],

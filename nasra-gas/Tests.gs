@@ -856,6 +856,9 @@ function runTests() {
     var sample = [{status:'reserved', link:BELL_LINKS[0], start_jalali:'1405/08/29', class_time:'23:30', duration_minutes:120}];
     eq(bellFree_(14050830, '00:00', 60, sample), 1, 'تداخل پس از نیمه شب');
     eq(bellFree_(14050830, '01:30', 60, sample), 0, 'مرز پایان آزاد است');
+    ok(BELL_STEPS[0] === 'date' && BELL_STEPS.indexOf('title') < 0, 'فرم بدون عنوان و با تاریخ شروع می‌شود');
+    ok(String(bellShow_).indexOf('bm:today') >= 0 && String(bellShow_).indexOf('bm:tomorrow') >= 0 && String(bellShow_).indexOf('bm:calendar') >= 0, 'امروز، فردا و تقویم');
+    ok(String(bellSubmit_).indexOf('bellNow_') >= 0 && String(bellSubmit_).indexOf('کلاس جدید امروز') >= 0, 'ساعت گذشته و اطلاع فوری امروز');
     var full = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
     ok(full.indexOf(MENU.SKYROOM) !== -1 && MENU.SKYROOM === '🖥 درخواست کلاس', 'دکمه درخواست کلاس در منو');
     eq(skyMenuKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('|'), '📝 درخواست کلاس|📘 آموزش مدیریت کلاس', 'دو دکمه اسکای روم');
