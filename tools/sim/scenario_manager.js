@@ -72,7 +72,7 @@ ok(kbData(calls).includes('md:29=🏛 عملکرد این ناحیه'), 'رفت�
 // ---------- ثبت‌نام: مدیر قابل انتخاب نیست ----------
 C.updateUser_(1, 700, { position: '' }); C.bustCache_();
 calls = msg(700, C.MENU.MY_REPORTS);
-ok(kbData(calls).length === 5 && !kbData(calls).some(x => /مدیر/.test(x)), 'دکمه‌های نقش خود همکار بدون مدیر');
+ok(kbData(calls).length === 6 && !kbData(calls).some(x => /^po:5=/.test(x)) && kbData(calls).some(x => /^po:6=/.test(x)), 'دکمه‌های نقش خود همکار بدون مدیر');
 ok(/دیگر فعال نیست/.test(answer(cb('po:5', 700))) && C.getUserByTg_(700).position === '', 'po:5 جعلی پذیرفته نمی‌شود');
 
 // ---------- پنل دسترسی: گزینه‌های مدیر ----------

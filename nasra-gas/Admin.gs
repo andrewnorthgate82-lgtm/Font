@@ -40,8 +40,8 @@ var STEP_TO_EDIT_FIELD = { class: 'class', sub: 'sub', aud: 'aud', act: 'act', o
 var EDIT_BTN_FIELDS = { class: 1, sub: 1, aud: 1, act: 1, audience: 1, duration: 1 };
 function reportEditFields_(rep) {
   if (!isV2_(rep)) return REPORT_EDIT_FIELDS;
-  var type = cleanType_(rep.class_type), flow = repFlow_(rep), steps = ['class'];
-  if (isV3_(rep) && flow.indexOf('aud') === -1 && audienceOptions_({ class_type: type }).length > 1) steps.push('aud');
+  var type = cleanType_(rep.class_type), flow = repFlow_(rep), steps = provinceMediaReport_(rep) ? [] : ['class'];
+  if (!provinceMediaReport_(rep) && isV3_(rep) && flow.indexOf('aud') === -1 && audienceOptions_({ class_type: type }).length > 1) steps.push('aud');
   return steps.concat(flow).map(function (st) {
     var f = STEP_TO_EDIT_FIELD[st];
     return [f, stepLabel_(type, st), EDIT_BTN_FIELDS[f] ? 'btn' : 'text'];
@@ -317,7 +317,7 @@ function handleAdminCb_(cb, s, data) {
   if (p === 'un') {
     tgAnswerCb_(cb.id);
     panelOut_(chatId, mid, '🏙 ناحیه را انتخاب کنید:\n(عدد داخل پرانتز = کاربران فعال آن ناحیه)',
-      adminCitiesKb_('A:uR:', 'A:un:', 0, [usersBackRow_()], null, activeUsersByCity_(), 100));
+      adminCitiesKb_('A:uR:', 'A:un:', 0, [[btn_('🏛 ستاد استان', 'A:uR:' + PROVINCE_CITY_ID)], usersBackRow_()], null, activeUsersByCity_(), 100));
     return;
   }
   if (p === 'uR') { tgAnswerCb_(cb.id); showCityRoles_(chatId, num_(a), mid); return; }
@@ -350,7 +350,7 @@ function handleAdminCb_(cb, s, data) {
       if (String(r.is_active) !== '0') counts[num_(r.city_id)] = (counts[num_(r.city_id)] || 0) + 1;
     });
     panelOut_(chatId, mid, '👨‍🏫 مدیریت مدرسان\nشهرستان را انتخاب کنید (عدد داخل پرانتز = مدرسانی که در فرم دیده می‌شوند):',
-      adminCitiesKb_('A:tc:', 'A:tl:', num_(a), [[btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]], function (cid) { return ':0'; }, counts));
+      adminCitiesKb_('A:tc:', 'A:tl:', num_(a), [[btn_('🏛 ستاد استان (' + (counts[PROVINCE_CITY_ID] || 0) + ')', 'A:tc:' + PROVINCE_CITY_ID + ':0')], [btn_('↩️ مدرسان', 'A:t'), btn_('🏠 پنل اصلی', 'A:m')]], function (cid) { return ':0'; }, counts));
     return;
   }
   if (p === 'tc') { tgAnswerCb_(cb.id); showCityInstructors_(chatId, num_(a), num_(b), mid); return; }
@@ -732,17 +732,19 @@ function deletePublishedReport_(rid, adminTg) {
 // ---------- آمار ----------
 // jy می‌تواند «بازه دلخواه» باشد (Automation.gs ← makeSpan_)؛ آن‌وقت همه اعداد و نمره روی همان بازه حساب می‌شوند
 function monthStatsText_(reports, jy, jm) {
-  var st = monthStats_(reports, getCities_(), jy, jm), span = isSpan_(jy);
+  var st = monthStats_(reports, getCities_(), jy, jm), province = monthStats_(reports, [PROVINCE_CITY], jy, jm), span = isSpan_(jy);
+  st.total += province.total; st.people += province.people; st.views += province.views;
   var pending = reports.filter(function (r) { return r.status === 'pending'; }).length;
   var sides = sideCounts_(reports, positionsByTg_(readTable_('Users')), jy, jm, 0);
   var lines = ['📊 گزارش ' + periodName_(jy, jm) + ' — تاییدشده‌ها',
     '🗓 برنامه‌های ' + periodRangeText_(jy, jm) + ' (بر اساس تاریخ برگزاری)',
     'جمع: ' + st.total + ' گزارش — ' + st.people + ' نفر شرکت‌کننده' + (st.views ? ' — ' + st.views + ' بازدید (خلاقانه)' : ''),
-    'خواهران: ' + sides.s + ' — برادران: ' + sides.b + ' — فضای مجازی: ' + sides.v + (sides.none ? ' — بدون نقش: ' + sides.none : ''), ''];
+    'خواهران: ' + sides.s + ' — برادران: ' + sides.b + ' — فضای مجازی: ' + sides.v + (sides.p ? ' — ستاد استان: ' + sides.p : '') + (sides.none ? ' — بدون نقش: ' + sides.none : ''), ''];
   st.rows.forEach(function (r, i) {
     lines.push((i === 0 ? '🏆 ' : (i + 1) + ') ') + r.name + ': ⭐️ ' + r.score + ' از 5 — ' + r.count + ' گزارش (' + r.people + ' نفر)' +
       ' — ' + r.cover + ' بخش از 5' + (r.scored ? '، میانگین امتیاز ' + r.avg : '، بدون امتیاز'));
   });
+  if (province.total) lines.push('', '🏛 ستاد استان: ' + province.total + ' گزارش — ' + province.people + ' نفر (جدا از رتبه‌بندی نواحی)');
   if (st.rows.length) lines.push('', '⭐️ نمره ' + (span ? 'بازه' : 'ماه') + ' = میانگین امتیاز گزارش‌ها × (بخش‌های کارشده ÷ 5)');
   var noScore = reports.filter(function (r) { return (r.status === 'approved' || r.status === 'rejected') && inPeriod_(r, jy, jm) && !num_(r.score); }).length;
   if (noScore) lines.push('⚠️ گزارش‌های این ' + (span ? 'بازه' : 'دوره') + ' که هنوز امتیاز نگرفته‌اند: ' + noScore + ' (در نمره حساب نمی‌شوند؛ از دکمه‌های ۱ تا ۵ زیر همان گزارش در گروه بررسی)');
@@ -1065,7 +1067,11 @@ function setUserPosition_(cb, chatId, uid, code, mid) {
   var u = getUserById_(uid), pos = code === 'x' ? '' : (/^\d$/.test(String(code)) ? POSITIONS[num_(code)] : null);
   if (!u || pos === null || pos === undefined) { tgAnswerCb_(cb.id, 'کاربر یا نقش پیدا نشد.', true); return; }
   var same = positionOf_(u.position) === pos;
-  updateUser_(uid, u.telegram_id, { position: pos });
+  if (pos !== POSITIONS[PROVINCE_MEDIA_POS] && num_(u.city_id) === PROVINCE_CITY_ID) { tgAnswerCb_(cb.id, 'ابتدا با تغییر شهرستان، ناحیه جدید کاربر را مشخص کنید.', true); return; }
+  var patch = { position: pos };
+  if (pos === POSITIONS[PROVINCE_MEDIA_POS]) patch.city_id = PROVINCE_CITY_ID;
+  updateUser_(uid, u.telegram_id, patch);
+  if (!same) clearSession_(num_(u.telegram_id), num_(u.telegram_id));
   if (!same && u.status === 'approved') { // اطلاع به همکار + منوی تازه (مسئول فضای مجازی دکمه ارسال گزارش ندارد)
     var ut = num_(u.telegram_id);
     tgSend_(ut, pos ? 'ℹ️ نقش شما توسط ادمین به «' + pos + '» تغییر کرد.' + (positionSide_(pos) === 'v' ? '\n' + TXT.NO_REPORT_ROLE : positionSide_(pos) === 'm' ? '\n' + TXT.MANAGER_ROLE : '')
@@ -1124,13 +1130,14 @@ function handleActiveTeachersCb_(cb, chatId, mid, p, a, b) {
     return;
   }
   var counts = {}, act = 0, all = 0; // A:tw ← فهرست ناحیه‌ها با تعداد مدرسان فعال
-  getCities_().forEach(function (c) {
+  teacherCities_().forEach(function (c) {
     var list = res[num_(c.city_id)] || [], n = list.filter(function (e) { return e.active; }).length;
     counts[num_(c.city_id)] = n; act += n; all += list.length;
   });
+  var provinceRows = res[PROVINCE_CITY_ID] ? [[btn_('🏛 ستاد استان (' + (counts[PROVINCE_CITY_ID] || 0) + ')', 'A:tx:' + S.months + ':' + PROVINCE_CITY_ID)]] : [];
   panelOut_(chatId, mid, ['📊 مدرسان فعال — همه نواحی'].concat(activeHead_(S), ['', '👥 جمع: ' + act + ' مدرس فعال از ' + all + ' نفر', 'ناحیه را انتخاب کنید (عدد داخل پرانتز = مدرسان فعال):']).join('\n'),
-    adminCitiesKb_('A:tx:' + S.months + ':', 'A:tw:' + S.months + ':', 0, [[btn_('📥 فایل اکسل همه نواحی', 'A:ty:' + S.months + ':0')],
-      [btn_('↩️ بازه دیگر', 'A:tv'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 40));
+    adminCitiesKb_('A:tx:' + S.months + ':', 'A:tw:' + S.months + ':', 0, provinceRows.concat([[btn_('📥 فایل اکسل همه نواحی', 'A:ty:' + S.months + ':0')],
+      [btn_('↩️ بازه دیگر', 'A:tv'), btn_('🏠 پنل اصلی', 'A:m')]]), null, counts, 40));
 }
 // 🏆 مدرسان برتر: A:tb بازه ← A:tp:m برترین‌های استان ← A:tn:m ناحیه‌ها ← A:tq:m:cid رتبه‌بندی ناحیه ← A:tz:m:cid اکسل (cid=0 استان)
 function topSpanKb_() {
@@ -1176,7 +1183,7 @@ function handleTopTeachersCb_(cb, chatId, mid, p, a, b) {
     return;
   }
   tgAnswerCb_(cb.id);
-  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), getCities_(), S), m = a;
+  var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), teacherCities_(), S), m = a;
   if (p === 'tp') {
     panelOut_(chatId, mid, topProvinceText_(R, S), ikb_([[btn_('🏙 برترین‌های هر ناحیه', 'A:tn:' + m)], [btn_('📥 فایل اکسل استان', 'A:tz:' + m + ':0')],
       [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]]));
@@ -1189,8 +1196,9 @@ function handleTopTeachersCb_(cb, chatId, mid, p, a, b) {
   }
   var counts = {}; // A:tn ← ناحیه‌ها با تعداد مدرسان رتبه‌دار
   Object.keys(R.byCity).forEach(function (cid) { counts[num_(cid)] = R.byCity[cid].length; });
+  var provinceRows = (R.byCity[PROVINCE_CITY_ID] || R.waiting[PROVINCE_CITY_ID]) ? [[btn_('🏛 ستاد استان (' + (counts[PROVINCE_CITY_ID] || 0) + ')', 'A:tq:' + m + ':' + PROVINCE_CITY_ID)]] : [];
   panelOut_(chatId, mid, ['🏙 مدرسان برتر هر ناحیه'].concat(topHead_(S), ['', 'ناحیه را انتخاب کنید (عدد داخل پرانتز = مدرسان رتبه‌دار):']).join('\n'),
-    adminCitiesKb_('A:tq:' + m + ':', 'A:tn:' + m + ':', 0, [[btn_('🏆 برترین‌های استان', 'A:tp:' + m)], [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]], null, counts, 40));
+    adminCitiesKb_('A:tq:' + m + ':', 'A:tn:' + m + ':', 0, provinceRows.concat([[btn_('🏆 برترین‌های استان', 'A:tp:' + m)], [btn_('↩️ بازه دیگر', 'A:tb'), btn_('🏠 پنل اصلی', 'A:m')]]), null, counts, 40));
 }
 function getInstructorAny_(iid) {
   return findOne_('Instructors', function (r) { return num_(r.instructor_id) === num_(iid); });
@@ -1441,7 +1449,7 @@ function handleExcelCb_(cb, parts, chatId, mid) {
     var counts = {};
     excelPick_(readTable_('Reports'), null, y, m, 0, 'a').forEach(function (r) { counts[num_(r.city_id)] = (counts[num_(r.city_id)] || 0) + 1; });
     panelOut_(chatId, mid, '🏙 ' + title + ' — کدام شهرستان؟\n(عدد داخل پرانتز = گزارش‌های تاییدشده این دوره)',
-      adminCitiesKb_('A:xg:' + ym + ':', 'A:xc:' + ym + ':', num_(parts[4]), [[btn_('↩️ بازگشت', 'A:xs:' + ym)]], null, counts));
+      adminCitiesKb_('A:xg:' + ym + ':', 'A:xc:' + ym + ':', num_(parts[4]), [[btn_('🏛 ستاد استان (' + (counts[PROVINCE_CITY_ID] || 0) + ')', 'A:xf:' + ym + ':' + PROVINCE_CITY_ID + ':a')], [btn_('↩️ بازگشت', 'A:xs:' + ym)]], null, counts));
     return;
   }
   if (p === 'xg') {

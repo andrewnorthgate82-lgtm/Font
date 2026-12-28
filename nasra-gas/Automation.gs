@@ -147,7 +147,7 @@ function sideQuality_(reports, posByTg, jy, jm, cityId, side) {
 }
 function qualityShort_(q) { return q.scored ? '⭐️ کیفیت ' + q.score + ' از 5' : '⭐️ بدون امتیاز'; }
 function sideCounts_(reports, posByTg, jy, jm, cityId) {
-  var c = { s: 0, b: 0, v: 0, none: 0, all: 0 };
+  var c = { s: 0, b: 0, v: 0, p: 0, none: 0, all: 0 };
   excelPick_(reports, posByTg, jy, jm, cityId, 'a').forEach(function (r) {
     var sd = reportSide_(r, posByTg);
     c[sd || 'none']++; c.all++;
@@ -200,6 +200,7 @@ function excelAudience_(r) {
 function excelSheets_(list, cities, channelId, username) {
   var cname = {};
   cities.forEach(function (c) { cname[num_(c.city_id)] = c.name; });
+  cname[PROVINCE_CITY_ID] = PROVINCE_CITY.name;
   function dateOf(r) {
     var p = parseJalaliInput_(String(cellToStr_(r.event_jalali) || ''));
     if (!p && num_(r.event_year)) p = { jy: num_(r.event_year), jm: num_(r.event_month), jd: num_(r.event_day) };
@@ -371,7 +372,7 @@ function sendExcel_(chatId, jy, jm, cityId, side) {
 
 // ---------- خروجی اکسل کاربران هر نقش (پنل ← 👤 کاربران ← 📥 خروجی اکسل) ----------
 // تیتر بالای برگه + ردیف / نام ناحیه / نام و نام خانوادگی / شماره تماس — همه ناحیه‌ها (ثابت)، فقط کاربران فعال (approved)
-var STAFF_TITLES = ['مسئولین فضای مجازی', 'فرماندهان گردان خواهر', 'مسئولین نسرا خواهران', 'فرماندهان گردان برادر', 'مسئولین نسرا برادران', 'مدیران']; // هم‌ترتیب POSITIONS
+var STAFF_TITLES = ['مسئولین فضای مجازی', 'فرماندهان گردان خواهر', 'مسئولین نسرا خواهران', 'فرماندهان گردان برادر', 'مسئولین نسرا برادران', 'مدیران', 'مدیران رسانه محله استان']; // هم‌ترتیب POSITIONS
 var STAFF_COLS = [['ردیف', 7], ['نام ناحیه', 20], ['نام و نام خانوادگی', 34], ['شماره تماس', 26]];
 // فهرست ثابت: همه ناحیه‌ها به ترتیب برگه Cities، یک سطر برای هر ناحیه؛ ناحیه بدون مسئول ← نام و شماره خالی.
 // اگر ناحیه‌ای بیش از یک نفر با این نقش داشته باشد، نام‌ها و شماره‌ها در همان سطر با «، » کنار هم می‌آیند.
@@ -677,6 +678,13 @@ function topSpan_(token) {
     fa: JALALI_MONTHS[m - 1] + ' ' + y, range: 'از ' + range.from + ' تا ' + range.to,
     curName: JALALI_MONTHS[cur.jm - 1], isCurrent: y === cur.jy && m === cur.jm, topSelected: true };
 }
+// ستاد استان در آمار مدرسان جدا از ۳۲ ناحیه نگه داشته می‌شود.
+function teacherCities_(includeProvince) {
+  var cities = getCities_().slice();
+  if (includeProvince || readTable_('Instructors').some(function (t) { return num_(t.city_id) === PROVINCE_CITY_ID; }) ||
+      readTable_('Reports').some(function (r) { return num_(r.city_id) === PROVINCE_CITY_ID && r.instructor_name; })) cities.push(PROVINCE_CITY);
+  return cities;
+}
 // نتیجه هر ناحیه: { cityId: [ {key, name, disabled, total, c, p, per:{yyyymm:n}, active} ] }
 // همه مدرسان فهرست ناحیه (در فرم فعال) می‌آیند، حتی بدون فعالیت ؛ مدرسِ غیرفعال‌شده یا نامِ خارج از فهرست فقط اگر فعالیتی داشته باشد.
 function teacherActivity_(reports, instructors, S) {
@@ -773,7 +781,7 @@ function activeSheets_(res, cities, S, cityId) {
   return cityId ? [sheet] : [{ name: 'خلاصه نواحی', title: title, cols: ACTIVE_SUM_COLS, rows: sum }, sheet];
 }
 function sendActiveExcel_(chatId, months, cityId) {
-  var S = activeSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
+  var S = activeSpan_(months), cities = teacherCities_(num_(cityId) === PROVINCE_CITY_ID), city = cityId ? getCityById_(cityId) : null;
   if (!S || (cityId && !city)) return null;
   var res = teacherActivity_(readTable_('Reports'), readTable_('Instructors'), S), sheets = activeSheets_(res, cities, S, cityId);
   var fileName = safeFileName_('مدرسان فعال ' + (city ? city.name : 'همه نواحی') + ' - ' + S.fa + ' - تا ' + S.to.replace(/\//g, '-')) + '.xlsx';
@@ -809,6 +817,7 @@ function topWeight_(r) {
 function topTeachers_(reports, instructors, cities, S) {
   var res = teacherActivity_(reports, instructors, S), cname = {}, all = [], ranked = [], byCity = {}, waiting = {};
   cities.forEach(function (c) { cname[num_(c.city_id)] = c.name; });
+  cname[PROVINCE_CITY_ID] = PROVINCE_CITY.name;
   Object.keys(res).forEach(function (cid) { res[cid].forEach(function (e) { e.city = cname[num_(cid)] || ''; all.push(e); }); });
   all.forEach(function (e) {
     if (!e.active) return;
@@ -889,7 +898,7 @@ function topSheets_(R, cities, S, cityId) {
   return [sheet, { name: 'خلاصه نواحی', title: title, cols: TOP_SUM_COLS, rows: sum }];
 }
 function sendTopExcel_(chatId, months, cityId) {
-  var S = topSpan_(months), cities = getCities_(), city = cityId ? getCityById_(cityId) : null;
+  var S = topSpan_(months), cities = teacherCities_(num_(cityId) === PROVINCE_CITY_ID), city = cityId ? getCityById_(cityId) : null;
   if (!S || (cityId && !city)) return null;
   var R = topTeachers_(readTable_('Reports'), readTable_('Instructors'), cities, S), sheets = topSheets_(R, cities, S, cityId);
   var fileName = safeFileName_('مدرسان برتر ' + (city ? city.name : 'استان') + ' - ' + S.fa + ' - تا ' + S.to.replace(/\//g, '-')) + '.xlsx';

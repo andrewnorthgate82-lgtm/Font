@@ -3,6 +3,7 @@
 
     node tools/sim/run.js            # runTests() ← باید «N passed» چاپ شود
     node tools/sim/scenario_samples.js
+    node tools/sim/scenario_province_media.js # نقش استانی: ثبت‌نام، فرم، ویرایش، بررسی، اکسل و مدرسان
     node tools/sim/scenario_form.js
     node tools/sim/scenario_types.js
     node tools/sim/scenario_media.js

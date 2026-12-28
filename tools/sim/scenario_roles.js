@@ -29,10 +29,10 @@ ok(state(800) === 'reg:city', 'بعد از شماره: انتخاب شهرستا
 cb(800, 'rc:29'); msg(800, 'زهرا کریمی');
 ok(state(800) === 'role:ask', 'بعد از نام: قدم نقش');
 let q = last(since(n), 800);
-ok(/آخرین قدم: نقش خود را/.test(q.p.text) && btns(q).join(',') === 'po:0,po:3,po:4,po:1,po:2', 'پنج دکمه نقش: ' + btns(q));
+ok(/آخرین قدم: نقش خود را/.test(q.p.text) && btns(q).join(',') === 'po:0,po:3,po:4,po:1,po:2,po:6', 'پنج دکمه نقش: ' + btns(q));
 ok(!since(n).some(c => c.p.chat_id == -100500), 'قبل از انتخاب نقش، درخواستی به گروه نرفته');
 n = env.tgCalls.length; msg(800, 'سلام');
-ok(/با یکی از دکمه‌های زیر/.test(last(since(n), 800).p.text) && btns(last(since(n), 800)).length === 5, 'متن به‌جای دکمه نقش ← راهنما + دکمه‌ها');
+ok(/با یکی از دکمه‌های زیر/.test(last(since(n), 800).p.text) && btns(last(since(n), 800)).length === 6, 'متن به‌جای دکمه نقش ← راهنما + دکمه‌ها');
 n = env.tgCalls.length; cb(800, 'po:2', 0, 77);
 ok(user(800).position === 'مسئول نسرا خواهر' && !state(800), 'نقش ذخیره شد و نشست پاک شد');
 const grp = since(n).filter(c => c.p.chat_id == -100500).pop();
@@ -78,7 +78,7 @@ ok(user(803).position === 'مسئول نسرا برادر' && menuOf(since(n)).i
 // ---------- ۵) همکار قدیمیِ تاییدشده بدون نقش ----------
 C.appendRow_('Users', { user_id: '90', telegram_id: '804', phone: '0913804', full_name: 'قدیمی', city_id: '29', role: 'employee', status: 'approved', position: '' }); C.bustCache_();
 n = env.tgCalls.length; msg(804, '/start');
-ok(state(804) === 'role:ask' && btns(last(since(n), 804)).length === 5, 'قدیمی: /start ← نقش');
+ok(state(804) === 'role:ask' && btns(last(since(n), 804)).length === 6, 'قدیمی: /start ← نقش');
 n = env.tgCalls.length; msg(804, '📋 گزارش‌های من');
 ok(state(804) === 'role:ask', 'قدیمی: گزارش‌های من ← نقش');
 n = env.tgCalls.length; cb(804, 'po:1');

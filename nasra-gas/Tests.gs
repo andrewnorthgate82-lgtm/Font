@@ -1,5 +1,5 @@
 // Tests.gs — تست‌های پذیرش فاز ۱ تا ۴. در ویرایشگر Apps Script تابع runTests را Run کنید؛
-// در Execution log باید خروجی «43 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
+// در Execution log باید خروجی «44 passed» را ببینید (در صورت شکست، علت هر مورد نوشته می‌شود).
 // تست‌های ۱۲ تا ۱۶ مال پنل مدیریت فاز ۲ (Admin.gs)، ۱۷ تا ۲۰ مال خودکارهای فاز ۳ و ۲۱ تا ۲۳ مال فاز ۴ (دوره ۲۱ تا ۲۰، نقش‌ها، اکسل) هستند؛
 // هیچ‌کدام پیامی به تلگرام نمی‌فرستند و به Google Drive دست نمی‌زنند.
 // نکته: پس از هر به‌روزرسانی کد، یک بار setup()‎ را هم Run کنید (بی‌خطر و تکراری است) تا فرمت متنی ستون‌ها اعمال شود.
@@ -466,12 +466,12 @@ function runTests() {
   });
 
   check('۲۲) نقش‌ها: خواهر/برادر از روی نقش فرستنده؛ فضای مجازی و بدون نقش فقط در تجمیعی', function () {
-    eq(POSITIONS.length, 6, 'شش نقش (با مدیر)');
+    eq(POSITIONS.length, 7, 'هفت نقش');
     eq(positionOf_(' مسئول  نسرا   خواهر '), 'مسئول نسرا خواهر', 'تحمل فاصله اضافه');
     eq(positionOf_('مسئول‌فضاي مجازي'), 'مسئول فضای مجازی', 'تحمل نیم‌فاصله و ی عربی');
     eq(positionOf_('معاون'), '', 'نقش ناشناخته');
-    eq(POSITIONS.map(positionSide_).join(','), 'v,s,s,b,b,m', 'سمت هر نقش');
-    eq(rolesKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('،'), 'مسئول فضای مجازی،فرمانده گردان برادر،مسئول نسرا برادر،فرمانده گردان خواهر،مسئول نسرا خواهر', 'ترتیب نمایش نقش‌ها (ثبت‌نام)');
+    eq(POSITIONS.map(positionSide_).join(','), 'v,s,s,b,b,m,p', 'سمت هر نقش');
+    eq(rolesKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('،'), 'مسئول فضای مجازی،فرمانده گردان برادر،مسئول نسرا برادر،فرمانده گردان خواهر،مسئول نسرا خواهر،مدیر رسانه محله استان', 'ترتیب نمایش نقش‌ها (ثبت‌نام)');
     var users = [
       { telegram_id: 1, position: 'فرمانده گردان خواهر' }, { telegram_id: 2, position: 'مسئول نسرا برادر' },
       { telegram_id: 3, position: 'مسئول فضای مجازی' }, { telegram_id: 4, position: '' }, { telegram_id: 5, position: 'مسئول نسرا خواهر' }
@@ -671,7 +671,7 @@ function runTests() {
     ok(!canSubmitReports_({ position: 'مسئول فضای مجازی' }) && canSubmitReports_({ position: 'مسئول نسرا برادر' }) && canSubmitReports_({ position: '' }), 'فقط مسئول فضای مجازی گزارش نمی‌فرستد');
     var full = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
     ok(full.indexOf(MENU.NEW_REPORT) !== -1 && full.indexOf(MENU.MY_REPORTS) !== -1, 'منوی کامل');
-    eq(rolesKb_().inline_keyboard.length, 5, 'پنج نقش');
+    eq(rolesKb_().inline_keyboard.length, 6, 'شش نقش قابل ثبت‌نام');
     ok(isHalfRegistered_({ status: 'pending', phone: '0913', city_id: '' }), 'بدون شهرستان ← نیمه‌کاره');
     ok(isHalfRegistered_({ status: 'pending', phone: '0913', city_id: '29', position: '', reg_group_message_id: '' }), 'بدون نقش و درخواست‌نرفته ← نیمه‌کاره');
     ok(!isHalfRegistered_({ status: 'pending', phone: '0913', city_id: '29', position: '', reg_group_message_id: '55' }), 'درخواست قدیمیِ رفته ← منتظر تایید');
@@ -913,11 +913,11 @@ function runTests() {
     ok(menu.length === 6, 'منوی بدون کاربر کامل است');
     ok(!canSubmitReports_(bb) && !featureAllowed_(bb, 'sky') && canSubmitReports_(v), 'تغییر دسترسی نقش‌ها اعمال می‌شود');
     ok(noReportRoleText_(bb).indexOf('مسئول نسرا برادر') !== -1, 'پیام نبودِ ارسال برای هر نقش');
-    eq(reportRoles_().join(','), '0,1,2,3', 'نقش‌های دارای ارسال');
+    eq(reportRoles_().join(','), '0,1,2,3,6', 'نقش‌های دارای ارسال');
     ROLE_PERMS_OVERRIDE = PERM_DEFAULT_DENY;
     var L = { roles: [4], until: 0, msg: 'جمع‌بندی' };
     ok(submitLockedFor_(bb, L) && !submitLockedFor_(ss, L) && !submitLockedFor_(none, L), 'قفل فقط برای نقش‌های انتخاب‌شده');
-    var all = { roles: [1, 2, 3, 4], until: 14050925, msg: '' };
+    var all = { roles: [1, 2, 3, 4, 6], until: 14050925, msg: '' };
     ok(lockCoversAll_(all) && submitLockedFor_(none, all) && submitLockedFor_(ss, all), 'بستن برای همه ← همکار بدون نقش هم');
     ok(submitLockText_(all).indexOf('۱۴۰۵/۰۹/۲۵') !== -1 && submitLockText_(L).indexOf('جمع‌بندی') !== -1 && submitLockText_(L).indexOf('بعداً اعلام') !== -1, 'متن پیام قفل');
     ok(lockStatusLine_(null).indexOf('باز') !== -1 && lockStatusLine_(all).indexOf('همه نقش‌ها') !== -1 && lockStatusLine_(L).indexOf('مسئول نسرا برادر') !== -1, 'سطر وضعیت');
@@ -937,7 +937,7 @@ function runTests() {
     ok(!canSubmitReports_(m), 'مدیر هیچ‌وقت ارسال گزارش ندارد (حتی با تنظیم دستی)');
     ROLE_PERMS_OVERRIDE = PERM_DEFAULT_DENY;
     eq(permKeysFor_(5).indexOf('report') + '|' + permKeysFor_(4).indexOf('districts'), '-1|-1', 'پنل دسترسی: گزینه‌های بی‌معنا پنهان');
-    eq(rolesKb_().inline_keyboard.length, 5, 'ثبت‌نام: مدیر قابل انتخاب نیست');
+    eq(rolesKb_().inline_keyboard.length, 6, 'ثبت‌نام: مدیر نظارتی قابل انتخاب نیست');
     ok(positionButtons_('A:uQ:1:').some(function (r) { return r[0].text === 'مدیر'; }), 'ادمین می‌تواند نقش مدیر بدهد');
     var cities = [{ city_id: 1, name: 'کاشان' }];
     var users = [{ full_name: 'علی', city_id: 1, status: 'approved', position: 'مسئول نسرا برادر', phone: '09131112233' },
@@ -1074,6 +1074,22 @@ function runTests() {
     var token = 'm' + cur.jy + pad2_(cur.jm), selected = topSpan_(token);
     ok(selected && selected.months === 1 && selected.from === periodRange_(cur.jy, cur.jm).from && !topSpan_('m140513') && !topSpan_('6'), 'انتخاب ماه و اعتبارسنجی');
     ['A:tb', 'A:tf:0', 'A:tp:3', 'A:tn:3', 'A:tq:m140501:32', 'A:tz:m140501:32', 'A:tn:m140501:0'].forEach(function (d) { ok(unescape(encodeURIComponent(d)).length <= 64 && d.indexOf('A:') === 0, 'دکمه ' + d); });
+  });
+
+  check('۴۴) مدیر رسانه محله استان: فرم و خروجی توانمندسازی', function () {
+    var d = { class_type: 'توانمندسازی', audience: 'مدیران رسانه‌محله در نواحی', subject: 'آموزش', instructor_name: 'علی رضایی',
+      photos: [{ file_id: 'p', kind: 'photo' }], participants: 20, class_sub: 'مجازی', event_year: 1405, event_month: 8, event_day: 1 };
+    eq(formFlow_(d).join(','), 'photos,subject,teacher,participants,sub,date', 'شش قدم نقش استانی');
+    eq(firstMissing_(d), '', 'فرم کامل بدون لینک یا ساعت');
+    eq(audienceOf_(d), 'مدیران رسانه‌محله در نواحی', 'مخاطبین ثابت');
+    eq(empowerOrgOf_(d.audience) + '/' + empowerKindOf_(d.audience), 'ستاد استان/ارکان', 'برگزار کننده و نوع مخاطب');
+    var cap = captionFromData_(d, '#ستاد_استان', '1405/08/01');
+    ok(cap.indexOf('🏛 برگزار کننده: #ستاد_استان') !== -1 && cap.indexOf('👥 نوع مخاطب: #ارکان') !== -1 && cap.indexOf('🎯 مخاطبین: مدیران رسانه‌محله در نواحی') !== -1 && cap.indexOf('⏰ ساعت') === -1 && cap.indexOf('🔗 لینک برگزاری') === -1, 'کپشن استانی');
+    var rep = { status: 'approved', class_type: d.class_type, class_sub: d.class_sub, city_id: PROVINCE_CITY_ID, audience: d.audience, subject: d.subject, instructor_name: d.instructor_name,
+      participants: d.participants, form_v: '3', event_jalali: '1405/08/01', channel_message_ids: '[123]' };
+    var row = excelSheets_([rep], [], -100600, 'channel')[2].rows[0];
+    eq(row.slice(2).join('|'), 'ستاد استان|ستاد استان|ارکان|مدیران رسانه‌محله در نواحی|آموزش|علی رضایی|20|https://t.me/channel/123|مجازی', 'ردیف اکسل استانی با لینک پست');
+    ok(isProvinceMedia_({ position: POSITIONS[PROVINCE_MEDIA_POS] }) && canSubmitReports_({ position: POSITIONS[PROVINCE_MEDIA_POS] }) && getCityById_(PROVINCE_CITY_ID).name === 'ستاد استان', 'نقش مجاز به ارسال و ناحیه مستقل');
   });
 
   ROLE_PERMS_OVERRIDE = null;

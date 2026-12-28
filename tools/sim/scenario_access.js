@@ -88,7 +88,7 @@ ok(sent.length === 1 && sent[0].p.reply_markup.keyboard, 'پیام رسید + م
 
 // ---------- /status ----------
 calls = msg(500, '/status');
-ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۱۲/.test(texts(calls)), '/status: سطر قفل و نسخه');
+ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۱۳/.test(texts(calls)), '/status: سطر قفل و نسخه');
 
 // ---------- باز شدن خودکار ----------
 const L = JSON.parse(C.getSetting_('submit_lock')); L.until = today; C.setSetting_('submit_lock', JSON.stringify(L), '');
@@ -99,7 +99,7 @@ ok(/باز برای همه/.test(texts(cb('A:ql', 500))), 'پنل: باز');
 
 // ---------- بستن برای همه / باز کردن برای همه ----------
 cb('A:qa', 500);
-ok(JSON.parse(C.getSetting_('submit_lock')).roles.sort().join() === '1,2,3,4', 'بستن برای همه (بدون فضای مجازی)');
+ok(JSON.parse(C.getSetting_('submit_lock')).roles.sort().join() === '1,2,3,4,6', 'بستن برای همه (بدون فضای مجازی)');
 ok(/بسته است/.test(texts(msg(701, '📝 ارسال گزارش'))), 'خواهر هم بسته');
 cb('A:qo', 500);
 ok(!C.getSetting_('submit_lock'), 'باز کردن برای همه ← حذف تنظیم');

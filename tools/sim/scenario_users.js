@@ -45,7 +45,7 @@ ok(/کاربری پیدا نشد/.test(last(since(n)).p.text) && btns(last(since
 n = env.tgCalls.length; cb('A:un');
 q = last(since(n));
 const cityBtns = btns(q).filter(b => b.startsWith('A:uR:'));
-ok(cityBtns.length === C.getCities_().length && cityBtns.length >= 32 && !btns(q).some(b => /قبلی|بعدی/.test(b)), 'همه ' + cityBtns.length + ' ناحیه در یک صفحه');
+ok(cityBtns.length === C.getCities_().length + 1 && cityBtns.length >= 33 && !btns(q).some(b => /قبلی|بعدی/.test(b)), 'همه ' + cityBtns.length + ' ناحیه در یک صفحه');
 ok(cityBtns.includes('A:uR:29=نجف آباد (5)') && cityBtns.includes('A:uR:5=' + C.getCityById_(5).name + ' (1)'), 'تعداد کاربران فعال کنار نام: ' + cityBtns.filter(b => /\((?!0)/.test(b)));
 ok(C.getSession_(500, 500).state === '', 'کلیک پنل حالت جستجو را لغو کرد');
 

@@ -69,10 +69,15 @@ var SUBJECT_SUGGESTIONS = ['سواد رسانه عمومی', 'توانمندسا
 // «خواهر/برادر» (فایل اکسل و «📋 گزارش‌های من») از همین نقش تعیین می‌شود. «مسئول فضای مجازی» گزارش نمی‌فرستد و
 // در «گزارش‌های من» عملکرد برادران، خواهران یا تجمیعی ناحیه را می‌بیند. ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند).
 // «مدیر» (شماره ۵) نقش نظارتی استانی است: گزارش نمی‌فرستد، عملکرد و اعضای همه نواحی را می‌بیند و فقط ادمین آن را می‌دهد (در ثبت‌نام نیست).
-var POSITIONS = ['مسئول فضای مجازی', 'فرمانده گردان خواهر', 'مسئول نسرا خواهر', 'فرمانده گردان برادر', 'مسئول نسرا برادر', 'مدیر'];
+var POSITIONS = ['مسئول فضای مجازی', 'فرمانده گردان خواهر', 'مسئول نسرا خواهر', 'فرمانده گردان برادر', 'مسئول نسرا برادر', 'مدیر', 'مدیر رسانه محله استان'];
 var MANAGER_POS = 5;
+var PROVINCE_MEDIA_POS = 6;
+var PROVINCE_CITY_ID = 1000000;
+var PROVINCE_CITY = { city_id: 1000000, name: 'ستاد استان', hashtag: '#ستاد_استان', is_active: '1' };
+var SELF_POSITIONS = [0, 3, 4, 1, 2, 6];
+function isProvinceMedia_(u) { return posIndex_(u) === PROVINCE_MEDIA_POS; }
 // ترتیب نمایش دکمه‌های نقش (شماره‌های POSITIONS): فضای مجازی، فرمانده گردان برادر، نسرا برادر، فرمانده گردان خواهر، نسرا خواهر، مدیر
-var POSITION_ORDER = [0, 3, 4, 1, 2, 5];
+var POSITION_ORDER = [0, 3, 4, 1, 2, 5, 6];
 // نقش‌های ناحیه (ثبت‌نام و انتخاب نقش توسط خود همکار، خروجی اکسل کاربران هر ناحیه) — بدون «مدیر»
 var DISTRICT_POSITIONS = [0, 3, 4, 1, 2];
 function positionButtons_(prefix, labelFn, order) { // یک دکمه در هر ردیف: prefix + شماره نقش ؛ order پیش‌فرض: همه نقش‌ها
@@ -99,7 +104,7 @@ function permKeysFor_(posIdx) { // امکاناتی که در پنل «⚙️ د
   return PERM_KEYS.filter(function (k) { return posIdx === MANAGER_POS ? MANAGER_NEVER_KEYS.indexOf(k) === -1 : MANAGER_ONLY_KEYS.indexOf(k) === -1; });
 }
 // تنظیم اولیه: امکاناتِ بسته هر نقش (کلید = شماره نقش در POSITIONS) — همان قانون قبلی + مدیر فقط عملکرد/اعضای نواحی و نمونه گزارش‌ها
-var PERM_DEFAULT_DENY = { '0': ['report'], '5': ['report', 'myreports', 'teachers', 'target', 'sky'] };
+var PERM_DEFAULT_DENY = { '0': ['report'], '5': ['report', 'myreports', 'teachers', 'target', 'sky'], '6': ['target'] };
 var ROLE_PERMS_OVERRIDE = null; // فقط runTests (تا تنظیم واقعی ادمین روی تست اثر نگذارد)
 // Settings.role_perms = {"شماره نقش": ["امکانِ بسته", …]} ؛ نبودِ آن یعنی تنظیم اولیه
 function rolePermsMap_() {
@@ -169,6 +174,7 @@ function positionSide_(raw) { // 's' خواهر ، 'b' برادر ، 'v' فضا�
   var p = positionOf_(raw);
   if (!p) return '';
   if (p === POSITIONS[MANAGER_POS]) return 'm';
+  if (p === POSITIONS[PROVINCE_MEDIA_POS]) return 'p';
   return p.indexOf('خواهر') !== -1 ? 's' : p.indexOf('برادر') !== -1 ? 'b' : 'v';
 }
 

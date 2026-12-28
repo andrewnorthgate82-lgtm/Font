@@ -24,13 +24,14 @@ var PUBLIC_AUDIENCES = ['عموم مردم', 'تجمعات میادین'];
 var EMPOWER_AUDIENCES = {
   'ستاد ناحیه': ['مسئول فضای مجازی حوزه', 'گروهان مدرسان', 'گروهان شبکه‌های اجتماعی', 'گروهان تولید محتوا', 'گروهان رصد', 'گروهان فناوری',
     'مسئولین فضای مجازی پایگاه', 'مسئولان هسته های فضای مجازی پایگاه های بعثت', 'ادمین‌های رسانه‌محله'],
-  'حوزه و پایگاه': ['اعضای هسته های فضای مجازی پایگاه های بعثت', 'اعضای دسته سایبری پایگاه']
+  'حوزه و پایگاه': ['اعضای هسته های فضای مجازی پایگاه های بعثت', 'اعضای دسته سایبری پایگاه'],
+  'ستاد استان': ['مدیران رسانه‌محله در نواحی']
 };
 // «نوع مخاطب» کپشن و اکسل، جدا برای هر مخاطب: هر دو برگزار کننده ارکان و اعضا دارند
 //   ستاد ناحیه ← ارکان: مسئول فضای مجازی حوزه ؛ اعضا: ۸ مخاطب دیگر
 //   حوزه و پایگاه ← ارکان: اعضای هسته‌های فضای مجازی پایگاه‌های بعثت ؛ اعضا: اعضای دسته سایبری پایگاه
-var EMPOWER_ARKAN = ['مسئول فضای مجازی حوزه', 'اعضای هسته های فضای مجازی پایگاه های بعثت'];
-var EMPOWER_ORG_XL = { 'ستاد ناحیه': 'ستاد ناحیه', 'حوزه و پایگاه': 'حوزه' }; // ستون «برگزار کننده» برگه توانمندسازی
+var EMPOWER_ARKAN = ['مسئول فضای مجازی حوزه', 'اعضای هسته های فضای مجازی پایگاه های بعثت', 'مدیران رسانه‌محله در نواحی'];
+var EMPOWER_ORG_XL = { 'ستاد ناحیه': 'ستاد ناحیه', 'حوزه و پایگاه': 'حوزه', 'ستاد استان': 'ستاد استان' }; // ستون «برگزار کننده» برگه توانمندسازی
 
 // زیرشاخه هر نوع — ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند)؛ اضافه کردن به آخر فهرست مشکلی ندارد.
 // خلاقانه ← بستر انتشار ، تولیدات ← نوع تولید ، کنش مدرسان ← کنش مدرس
@@ -118,9 +119,11 @@ function typeFlowV2_(type, sub) {
   if (type === 'تولیدات') return ['sub', 'teacher', 'subject'];
   return ['operation', 'subject', 'teacher', 'date', 'hour', 'duration', 'participants', 'place'];
 }
-function repFlow_(rep) { var t = cleanType_(rep.class_type); return isV3_(rep) ? typeFlow_(t, rep.class_sub) : typeFlowV2_(t, rep.class_sub); }
+function provinceMediaReport_(d) { return !!d && String(d.audience || '') === 'مدیران رسانه‌محله در نواحی' && cleanType_(d.class_type) === 'توانمندسازی'; }
+function repFlow_(rep) { if (provinceMediaReport_(rep)) return ['subject', 'teacher', 'participants', 'sub', 'date']; var t = cleanType_(rep.class_type); return isV3_(rep) ? typeFlow_(t, rep.class_sub) : typeFlowV2_(t, rep.class_sub); }
 // قدم‌های فرم همکار: عکس ← نوع مخاطب ← (اگر چند نوع دارد: نوع کلاس) ← قدم‌های همان نوع
 function formFlow_(d) {
+  if (provinceMediaReport_(d)) return ['photos', 'subject', 'teacher', 'participants', 'sub', 'date'];
   var types = TARGET_TYPES[targetOf_(d)], f = ['photos', 'target'];
   if (!types) return f;
   if (types.length > 1) f.push('class');
@@ -243,7 +246,7 @@ function buildCaption_(f) {
     var org = empowerOrgOf_(aud), online = sub === 'مجازی';
     L.push(capLine_('⭕️ نوع کلاس/ برنامه', '#توانمندسازی (' + (online ? 'مجازی' : 'حضوری') + ')'), capLine_('🏛 برگزار کننده', tag_(org)),
       capLine_('👥 نوع مخاطب', tag_(empowerKindOf_(aud))), capLine_('🎯 مخاطبین', aud));
-    L = L.concat(when, [subject, teacher, people], online ? [capLine_('🔗 لینک برگزاری', link)] : []);
+    L = L.concat(provinceMediaReport_(f) ? [when[0]] : when, [subject, teacher, people], online && !provinceMediaReport_(f) ? [capLine_('🔗 لینک برگزاری', link)] : []);
   } else if (t === 'مجازی') {
     L.push(capLine_('⭕️ نوع کلاس', '#مجازی'), audLine, when[0], teacher, subject, people, capLine_('🔗 لینک برگزاری', link));
   } else if (t === 'خلاقانه') {

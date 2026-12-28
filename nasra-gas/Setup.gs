@@ -273,7 +273,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۱۲ — ضرایب مدرسان برتر';
+var CODE_VERSION = 'نسخه ۱۳ — مدیر رسانه محله استان';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -312,12 +312,12 @@ var INSTALL_CONTENT = [
   ['ReportForm', 'submitReport_', 'pendingKb_'], ['ReportForm', 'startReport_', 'submitLockedFor_'], ['ReportForm', 'handleFormCb_', 'submitLockedFor_'],
   ['Telegram', 'mainMenuKb_', 'featureAllowed_'], ['Telegram', 'routeCallback_', 'CB_FEATURE'], ['Admin', 'adminPanelKb_', 'A:q'], ['Admin', 'handleAdminText_', 'adm:lockMsg'],
   ['Registration', 'sendNoReportRole_', 'noReportRoleText_'], ['Automation', 'reminderTargets_', 'submitLockedFor_'], ['Setup', 'handleStatus_', 'lockStatusLine_'], ['Telegram', 'routeCallback_', 'handlePendingCb_'], ['Review', 'handleReviewCb_', 'stripPendingBtns_'],
-  ['Telegram', 'routeCallback_', 'handleDistrictsCb_'], ['Telegram', 'mainMenuKb_', 'DISTRICTS'], ['Registration', 'rolesKb_', 'DISTRICT_POSITIONS'],
+  ['Telegram', 'routeCallback_', 'handleDistrictsCb_'], ['Telegram', 'mainMenuKb_', 'DISTRICTS'], ['Registration', 'rolesKb_', 'SELF_POSITIONS'],
   ['Admin', 'setUserPosition_', 'MANAGER_ROLE'], ['Automation', 'sendStaffExcel_', 'DISTRICT_POSITIONS'],
   ['Caption', 'buildCaption_', "'💢 نام عملیات', f.operation_name || 'ندارد')]);"], ['ReportForm', 'submitReport_', "place: has('act')"], ['Automation', 'excelSheets_', 'EMPOWER_ORG_XL'],
   ['Review', 'sendReportToReview_', "groupThread_('review')"], ['Registration', 'submitRegistration_', "groupThread_('join')"], ['Skyroom', 'submitSkyRequest_', "groupThread_('sky')"],
   ['Automation', 'pendingAlert_', "groupThread_('review')"], ['Telegram', 'routeGroupMessage_', '/topic'], ['Telegram', 'routeCallback_', "'gt:'"], ['Setup', 'handleStatus_', 'topicsStatusText_'], ['Automation', 'teacherActivity_', 'e.sSum'], ['Admin', 'handleAdminCb_', 'handleTopTeachersCb_'], ['Admin', 'teachersMenuKb_', 'A:tb'],
-  ['Admin', 'handleTopTeachersCb_', 'حجم فعالیت ۳۰'], ['Automation', 'TOP_PARTS', '[\"reach\",\"اثرگذاری\",40]'], ['Automation', 'topTeachers_', 'TOP_PARTS[2][2]'], ['Tests', 'runTests', 'حجم ۳۰، کیفیت ۱۰، اثرگذاری ۴۰'], ['Admin', 'topSpanKb_', 'A:tf:0'], ['Admin', 'handleAdminCb_', "p === 'tf'"], ['Automation', 'teacherActivity_', 'S.rolling'], ['Automation', 'sendTopExcel_', 'topSpan_'], ['Tests', 'runTests', '۴۳)']
+  ['Admin', 'handleTopTeachersCb_', 'حجم فعالیت ۳۰'], ['Automation', 'TOP_PARTS', '[\"reach\",\"اثرگذاری\",40]'], ['Automation', 'topTeachers_', 'TOP_PARTS[2][2]'], ['Tests', 'runTests', 'حجم ۳۰، کیفیت ۱۰، اثرگذاری ۴۰'], ['Admin', 'topSpanKb_', 'A:tf:0'], ['Admin', 'handleAdminCb_', "p === 'tf'"], ['Automation', 'teacherActivity_', 'S.rolling'], ['Automation', 'sendTopExcel_', 'topSpan_'], ['Config', 'isProvinceMedia_', 'PROVINCE_MEDIA_POS'], ['Config', 'PROVINCE_CITY', 'ستاد استان'], ['Db', 'getCityById_', 'PROVINCE_CITY_ID'], ['Registration', 'handleRoleCb_', 'PROVINCE_CITY_ID'], ['Caption', 'formFlow_', 'provinceMediaReport_'], ['Caption', 'buildCaption_', 'provinceMediaReport_'], ['ReportForm', 'startReport_', 'PROVINCE_CITY_ID'], ['ReportForm', 'handleFormCb_', 'provinceMediaReport_'], ['Admin', 'monthStatsText_', 'PROVINCE_CITY'], ['Automation', 'excelSheets_', 'PROVINCE_CITY_ID'], ['Tests', 'runTests', '۴۴)']
 ];
 function installProblems_() {
   var g = (typeof globalThis !== 'undefined') ? globalThis : (function () { return this; })();

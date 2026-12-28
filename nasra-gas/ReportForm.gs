@@ -7,11 +7,13 @@ var FORM_SUBSTEPS = { year: 1, month: 1, day: 1, minute: 1, teacherNew: 1 };
 function startReport_(chatId, tg, user) {
   if (!positionOf_(user && user.position)) { askRole_(chatId, tg, 'report'); return; } // همکار قدیمیِ بدون نقش: یک بار
   if (!canSubmitReports_(user)) { sendNoReportRole_(chatId, tg); return; } // نقشی که ارسال گزارش ندارد (🔐 دسترسی نقش‌ها)
+  if ((isProvinceMedia_(user)) !== (num_(user.city_id) === PROVINCE_CITY_ID)) { tgSend_(chatId, '⚠️ نقش و ناحیه حساب شما با هم سازگار نیستند؛ از ادمین بخواهید ناحیه و نقش را اصلاح کند.'); return; }
   var lock = submitLockedFor_(user);
   if (lock) { tgSend_(chatId, submitLockText_(lock), mainMenuKb_(tg)); return; } // 🔒 ارسال گزارش موقتاً بسته است
   var s = getSession_(chatId, tg);
   s.state = 'form:photos';
   s.data = { photos: [], replacePhotos: false, editing: false, rid: 0, tp: 0 };
+  if (isProvinceMedia_(user)) { s.data.class_type = 'توانمندسازی'; s.data.audience = 'مدیران رسانه‌محله در نواحی'; s.data.target = 'ستاد استان'; }
   saveSession_(chatId, tg, s);
   showStep_(chatId, tg, s, 'photos', 0);
 }
@@ -78,7 +80,7 @@ function showStep_(chatId, tg, s, step, editId) {
   s.state = 'form:' + step;
   if (step === 'photos') {
     var n = (d.photos || []).length;
-    text = n === 0 ? TXT.FORM_START : mediaStatusText_(d.photos);
+    text = n === 0 ? (provinceMediaReport_(d) ? '📷 تصویر یا تصاویر برنامه را بفرستید (حداکثر ' + faNum_(CFG.MAX_PHOTOS) + ' عکس). سپس «✅ پایان ارسال» را بزنید.' : TXT.FORM_START) : mediaStatusText_(d.photos);
     var sent = tgSend_(chatId, text, photosKb_(n));
     if (sent) d.photosMsg = sent.message_id;
     saveSession_(chatId, tg, s);
@@ -100,8 +102,8 @@ function showStep_(chatId, tg, s, step, editId) {
   } else if (step === 'operation') {
     text = TXT.ASK_OPERATION; rows = [[btn_('ندارد', 'op0')]];
   } else if (step === 'subject') {
-    text = type === 'تولیدات' ? TXT.ASK_SUBJECT_PRODUCT : TXT.ASK_SUBJECT;
-    rows = SUBJECT_SUGGESTIONS.map(function (sj, idx) { return [btn_(sj, 'sj:' + idx)]; });
+    text = provinceMediaReport_(d) ? 'موضوع برنامه را بنویسید و بفرستید:' : (type === 'تولیدات' ? TXT.ASK_SUBJECT_PRODUCT : TXT.ASK_SUBJECT);
+    rows = provinceMediaReport_(d) ? [] : SUBJECT_SUGGESTIONS.map(function (sj, idx) { return [btn_(sj, 'sj:' + idx)]; });
   } else if (step === 'teacher') {
     text = type === 'تولیدات' ? TXT.ASK_PRODUCER : TXT.ASK_TEACHER;
     var p = paginate_(listInstructors_(u.city_id), d.tp || 0, CFG.TEACHERS_PER_PAGE);
@@ -211,6 +213,7 @@ function handleFormMedia_(msg, s) {
     d[flag] = g; return true;
   }
   var it = formMediaOf_(msg);
+  if (provinceMediaReport_(d) && it && it.kind !== 'photo') { tgSend_(chatId, 'لطفاً تصویر را به‌صورت عکس ارسال کنید.'); return; }
   if (!it) {
     if (once('warnG')) { tgSend_(chatId, TXT.MEDIA_UNSUPPORTED, photosKb_((d.photos || []).length)); saveSession_(chatId, tg, s); }
     return;
@@ -288,7 +291,7 @@ function handleFormText_(msg, s) {
     d.link = lk.link; saveSession_(chatId, tg, s);
     goNext_(chatId, tg, s, 'link', 0);
   } else if (step === 'photos') {
-    tgSend_(chatId, 'عکس، ویدیو یا فایل را بفرستید یا روی «✅ پایان ارسال» بزنید.');
+    tgSend_(chatId, provinceMediaReport_(d) ? 'تصویر را به‌صورت عکس بفرستید یا روی «✅ پایان ارسال» بزنید.' : 'عکس، ویدیو یا فایل را بفرستید یا روی «✅ پایان ارسال» بزنید.');
   } else { // قدم‌های دکمه‌ای: نوع مخاطب، نوع، مخاطبین، زیرشاخه، نوع کنش، مدرس، تاریخ، ساعت، پیش‌نمایش
     tgSend_(chatId, 'لطفاً در این قدم از دکمه‌ها استفاده کنید 🙏');
   }
@@ -388,7 +391,7 @@ function handleFormCb_(cb, s, data) {
   }
   if (p === 'sj') { // پیشنهاد موضوع
     var subj = /^\d+$/.test(String(v)) ? SUBJECT_SUGGESTIONS[num_(v)] : null;
-    if (step !== 'subject' || !subj) { stale(); return; }
+    if (step !== 'subject' || !subj || provinceMediaReport_(d)) { stale(); return; }
     d.subject = subj; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, subj);
     goNext_(chatId, tg, s, 'subject', mid); return;
   }
@@ -442,7 +445,8 @@ function handleFormCb_(cb, s, data) {
   }
   if (data === 'ps') {
     if (step !== 'preview') { stale(); return; }
-    if (!canSubmitReports_(u)) { clearSession_(chatId, tg); tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; } // نقش یا دسترسی در این فاصله عوض شده
+    if (!canSubmitReports_(u)) { clearSession_(chatId, tg); tgAnswerCb_(cb.id); sendNoReportRole_(chatId, tg); return; }
+    if (isProvinceMedia_(u) !== provinceMediaReport_(d) || (isProvinceMedia_(u) && num_(u.city_id) !== PROVINCE_CITY_ID)) { clearSession_(chatId, tg); tgAnswerCb_(cb.id, 'نقش یا ناحیه تغییر کرده؛ فرم تازه باز کنید.', true); return; } // نقش یا دسترسی در این فاصله عوض شده
     var lock = !num_(s.data.rid) && submitLockedFor_(u); // فقط گزارش تازه؛ اصلاح ردشده و ویرایش در انتظار آزاد است
     if (lock) { // فرم پاک نمی‌شود؛ بعد از باز شدن، همین «✅ ارسال برای بررسی» دوباره زده شود
       tgAnswerCb_(cb.id, 'ارسال گزارش فعلاً بسته است؛ فرم شما ذخیره ماند.', true);

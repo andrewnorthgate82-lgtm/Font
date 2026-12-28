@@ -148,20 +148,25 @@ function handleRegDecisionCb_(cb, data) {
 
 // ---------- نقش همکار (فقط یک بار؛ تغییرِ بعدی فقط با ادمین) ----------
 // next: 'reg' ثبت‌نام ← ارسال درخواست به ادمین‌ها ، 'menu' منوی اصلی ، 'report' شروع فرم گزارش ، 'my' گزارش‌های من ، 'target' حدانتظار من
-function rolesKb_() { return ikb_(positionButtons_('po:', null, DISTRICT_POSITIONS)); } // «مدیر» را فقط ادمین می‌دهد
+function rolesKb_() { return ikb_(positionButtons_('po:', null, SELF_POSITIONS)); } // «مدیر» را فقط ادمین می‌دهد
 function askRole_(chatId, tg, next, text) {
   var s = getSession_(chatId, tg);
   s.state = 'role:ask'; s.data = { next: next };
   saveSession_(chatId, tg, s);
-  tgSend_(chatId, text || TXT.ASK_ROLE, rolesKb_());
+  tgSend_(chatId, (text || TXT.ASK_ROLE) + '\n\nℹ️ با انتخاب «مدیر رسانه محله استان»، ناحیه شما خودکار «ستاد استان» ثبت می‌شود.', rolesKb_());
 }
 function handleRoleCb_(cb, s, data) {
   var chatId = cb.message.chat.id, tg = cb.from.id, mid = cb.message.message_id;
-  var pos = /^po:\d$/.test(data) && DISTRICT_POSITIONS.indexOf(num_(data.split(':')[1])) !== -1 ? POSITIONS[num_(data.split(':')[1])] : null;
+  var pos = /^po:\d$/.test(data) && SELF_POSITIONS.indexOf(num_(data.split(':')[1])) !== -1 ? POSITIONS[num_(data.split(':')[1])] : null;
   var u = getUserByTg_(tg), next = s.data && s.data.next;
   var okState = s.state === 'role:ask' && u && (next === 'reg' ? u.status === 'pending' : isActiveEmployee_(u));
   if (!pos || !okState) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست؛ ‎/start‎ را بزنید.', true); return; }
-  if (next === 'reg' || !positionOf_(u.position)) updateUser_(u.user_id, tg, { position: pos }); // اگر ادمین در این فاصله نقش گذاشته، همان می‌ماند
+  if (num_(u.city_id) === PROVINCE_CITY_ID && pos !== POSITIONS[PROVINCE_MEDIA_POS]) { tgAnswerCb_(cb.id, 'برای نقش ناحیه‌ای، ابتدا ادمین باید ناحیه شما را مشخص کند.', true); return; }
+  if (next === 'reg' || !positionOf_(u.position)) {
+    var patch = { position: pos };
+    if (pos === POSITIONS[PROVINCE_MEDIA_POS]) patch.city_id = PROVINCE_CITY_ID;
+    updateUser_(u.user_id, tg, patch);
+  } // اگر ادمین در این فاصله نقش گذاشته، همان می‌ماند
   var fresh = getUserByTg_(tg);
   clearSession_(chatId, tg);
   tgAnswerCb_(cb.id, 'ثبت شد');
@@ -240,7 +245,7 @@ function handleMyReportsCb_(cb, s, data) {
   var jy = num_(parts[1]), jm = num_(parts[2]), t = currentPeriod_();
   if (!(jy >= 1400 && jm >= 1 && jm <= 12) || jy * 12 + jm > t.jy * 12 + t.jm) { tgAnswerCb_(cb.id, 'این دکمه دیگر فعال نیست.', true); return; }
   var pick = mySide === 'v' || mySide === 'm';
-  var side = pick ? parts[3] : mySide; // فقط مسئول فضای مجازی (و مدیر) بخش را انتخاب می‌کند؛ بقیه فقط بخش خودشان
+  var side = mySide === 'p' ? 'a' : (pick ? parts[3] : mySide); // فقط مسئول فضای مجازی (و مدیر) بخش را انتخاب می‌کند؛ بقیه فقط بخش خودشان
   var back = [btn_('↩️ ماه دیگر', 'mr:m')];
   tgAnswerCb_(cb.id);
   if (MY_SIDES.indexOf(side) === -1) {
@@ -351,7 +356,7 @@ function inMySide_(reportSide, side) { return side === 'a' ? (reportSide === 'b'
 // آمار یک ناحیه، یک دوره، یک بخش + کیفیت گزارشات همان بخش
 function sideReportStats_(reports, posByTg, cityId, jy, jm, side) {
   var st = { 'حضوری': { n: 0, p: 0 }, 'مجازی': { n: 0, p: 0 }, 'توانمندسازی': { n: 0, p: 0 }, 'خلاقانه': { n: 0, p: 0 }, products: {}, acts: {}, pending: 0, unscored: 0 };
-  function mine(r) { return num_(r.city_id) === num_(cityId) && inMySide_(reportSide_(r, posByTg), side); }
+  function mine(r) { var rs = reportSide_(r, posByTg); return num_(r.city_id) === num_(cityId) && (num_(cityId) === PROVINCE_CITY_ID && side === 'a' ? rs === 'p' : inMySide_(rs, side)); }
   reports.forEach(function (r) {
     if (!mine(r) || !inPeriod_(r, jy, jm)) return;
     if (r.status === 'pending') { st.pending++; return; }
@@ -376,7 +381,7 @@ function myReportText_(reports, posByTg, cityId, cityName, jy, jm, side) {
   var L = [
     '📋 گزارش عملکرد ' + periodName_(jy, jm) + ' — ' + SIDE_FA[side],
     '📍 ناحیه: ' + cityName,
-    '👥 گزارش‌های ' + SIDE_ROLES_FA[side],
+    '👥 گزارش‌های ' + (num_(cityId) === PROVINCE_CITY_ID ? POSITIONS[PROVINCE_MEDIA_POS] : SIDE_ROLES_FA[side]),
     '🗓 برنامه‌های ' + periodRangeText_(jy, jm) + ' — فقط گزارش‌های تاییدشده',
     ''
   ].concat(

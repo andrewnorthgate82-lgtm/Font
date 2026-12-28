@@ -83,6 +83,7 @@ function cachedTable_(key, name) {
 }
 function getCities_() { return cachedTable_('cities', 'Cities').filter(function (r) { return String(r.is_active) !== '0' && r.is_active !== false; }); }
 function getCityById_(cityId) {
+  if (num_(cityId) === PROVINCE_CITY_ID) return PROVINCE_CITY;
   var cs = getCities_();
   for (var i = 0; i < cs.length; i++) if (num_(cs[i].city_id) === num_(cityId)) return cs[i];
   return null;
@@ -167,6 +168,7 @@ function resolveWhitelistRow_(row, cities) {
   var cid = num_(row.city_id);
   if (cid > 0) return cid;
   var target = normCmp_(row.city_name);
+  if (target === normCmp_(PROVINCE_CITY.name)) return PROVINCE_CITY_ID;
   for (var i = 0; i < cities.length; i++) if (normCmp_(cities[i].name) === target) return num_(cities[i].city_id);
   return 0;
 }
