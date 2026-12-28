@@ -169,6 +169,7 @@ function startSkyRequest_(chatId, tg, s, editId) {
 function handleSkyCb_(cb, s, data) {
   var chatId = cb.message.chat.id, tg = cb.from.id, mid = cb.message.message_id, p = data.split(':'), op = p[1];
   if (op === 'n') { tgAnswerCb_(cb.id); return; }
+  if (cb.message.chat.type === 'private') { tgAnswerCb_(cb.id, 'این فرم قدیمی است؛ از منوی درخواست کلاس استفاده کنید.', true); bellMenu_(chatId); return; }
   if (op === 'L' || op === 'R') { handleSkyAdminCb_(cb, s, op, num_(p[2])); return; }
   if (cb.message.chat.type !== 'private') { tgAnswerCb_(cb.id); return; }
   if (op === 'g') { // آموزش: از منو ← همان پیام ؛ از پیام لینک ← پیام تازه
@@ -334,6 +335,7 @@ function skyFindLink_(text) {
   return p.error || !p.link ? '' : (/^https?:\/\//i.test(p.link) ? p.link : 'https://' + p.link);
 }
 function skySendLink_(r, link, from, groupId) {
+  if (/^https?:\/\/online\.bellmeet\.com\/w\/1797164634777821\/esfehan[123](?:[/?#]|$)/i.test(link) || r.status === 'reserved' || r.status === 'cancelled') { tgSend_(groupId, '⚠️ لینک‌های بل‌میت فقط با رزرو خودکار اختصاص می‌یابند.'); return false; }
   var again = r.status === 'sent', who = fullNameOf_(from);
   var text = (again ? '🔄 لینک اصلاح‌شده کلاس شما\n' : '✅ کلاس آنلاین شما ساخته شد\n') +
     '👨🏻‍💻عنوان کلاس: ' + r.title + '\n📅تاریخ برگزاری: ' + skyDateRange_({ start: num_(String(r.start_jalali).replace(/\//g, '')), end: num_(String(r.end_jalali).replace(/\//g, '')) }) +
@@ -349,6 +351,7 @@ function skySendLink_(r, link, from, groupId) {
   return true;
 }
 function skyReject_(r, reason, from, groupId) {
+  if (r.status === 'reserved' || r.status === 'cancelled') return;
   var who = fullNameOf_(from);
   tgSend_(num_(r.telegram_id), '❌ درخواست کلاس شما (شماره ' + r.request_id + ' — «' + r.title + '») انجام نشد.\n📝 توضیح ادمین: ' + reason +
     '\n\nدر صورت نیاز از «' + MENU.SKYROOM + '» درخواست تازه بفرستید.');

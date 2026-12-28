@@ -953,6 +953,7 @@ function ensureAutomationTriggers_() {
   var have = {};
   ScriptApp.getProjectTriggers().forEach(function (t) { have[t.getHandlerFunction()] = true; });
   if (!have.nightlyBackup) ScriptApp.newTrigger('nightlyBackup').timeBased().atHour(AUTO.BACKUP_HOUR).nearMinute(0).everyDays(1).inTimezone('Asia/Tehran').create();
+  if (!have.bellDailyJobs) ScriptApp.newTrigger('bellDailyJobs').timeBased().atHour(7).nearMinute(0).everyDays(1).inTimezone('Asia/Tehran').create();
   if (!have.dailyJobs) ScriptApp.newTrigger('dailyJobs').timeBased().atHour(AUTO.DAILY_HOUR).nearMinute(0).everyDays(1).inTimezone('Asia/Tehran').create();
 }
 function ensureBackupTrigger_() { ensureAutomationTriggers_(); } // نام قدیمی؛ setup() همین را صدا می‌زند
@@ -985,6 +986,7 @@ function installPhase3() {
 // نصب فاز ۴ (دوره ۲۱ تا ۲۰، نقش‌ها، اکسل پنج‌برگه‌ای) — یک بار در ویرایشگر Run کنید؛ تکرارش بی‌خطر است.
 function installPhase4() {
   if (!checkInstall()) { Logger.log('⛔️ نصب انجام نشد؛ اول فایل‌های بالا را درست کن.'); return; }
+  ensureAutomationTriggers_();
   ensureSheets_(); // ستون‌های تازه: Users.position (با فهرست کشویی نقش‌ها) و Reports.submitter_position
   if (String(getSetting_('reminder_days') || '').replace(/\s/g, '') === '20,27') { // پیش‌فرض قدیمی با دوره ۲۱ تا ۲۰ جور نیست
     setSetting_('reminder_days', AUTO.DEFAULTS.reminder_days, 'روزهای ماه شمسی برای یادآوری، با ویرگول؛ دوره هر ماه روز ۲۰ تمام می‌شود (مثلاً 15,18)');

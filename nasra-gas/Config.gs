@@ -53,14 +53,14 @@ var SHEETS = {
   Logs: ['ts', 'level', 'event', 'detail', 'update_id'],
   Samples: ['class_type', 'items_json', 'updated_by', 'updated_at'], // نمونه گزارش‌ها (پست آموزشی هر نوع برنامه) — از پنل پر می‌شود
   ClassRequests: ['request_id', 'telegram_id', 'employee_name', 'city_id', 'title', 'start_jalali', 'end_jalali', 'class_time', 'manager_codes',
-    'status', 'group_chat_id', 'group_msg_id', 'ctrl_msg_id', 'link', 'handled_by', 'handled_at', 'note', 'created_at'] // 🖥 اسکای روم: درخواست کلاس — status: pending / sent / rejected
+    'status', 'group_chat_id', 'group_msg_id', 'ctrl_msg_id', 'link', 'handled_by', 'handled_at', 'note', 'created_at', 'teacher_name', 'duration_minutes'] // 🖥 اسکای روم: درخواست کلاس — status: pending / sent / rejected
 };
 
 // دکمه‌های منوی اصلی همکاران (برچسب قدیمی هم پذیرفته می‌شود تا کیبوردهای قدیمی کار کنند)
 var MENU = {
   NEW_REPORT: '📝 ارسال گزارش', NEW_REPORT_OLD: '📝 ثبت گزارش جدید', SAMPLES: '📚 نمونه گزارش‌ها',
   MY_REPORTS: '📋 گزارش‌های من', MY_TEACHERS: '👨‍🏫 مدرسان من', MY_TARGET: '🎯 حدانتظار من',
-  SKYROOM: '🖥 اسکای روم', DISTRICTS: '🏛 عملکرد نواحی', MEMBERS: '👥 اعضای نواحی'
+  SKYROOM: '🖥 درخواست کلاس', DISTRICTS: '🏛 عملکرد نواحی', MEMBERS: '👥 اعضای نواحی'
 };
 
 // پیشنهادهای قدم ۴ (موضوع برنامه) — همکار می‌تواند موضوع دیگری هم بنویسد. ترتیب را عوض نکنید (دکمه‌ها با شماره کار می‌کنند)؛ اضافه کردن به آخر فهرست مشکلی ندارد.
@@ -96,7 +96,7 @@ function canSubmitReports_(u) { return featureAllowed_(u, 'report'); }
 // ---------- 🔐 دسترسی نقش‌ها (پنل ← 🔐 دسترسی نقش‌ها — فقط سوپرادمین) ----------
 // امکانات منوی همکاران. ترتیب را عوض نکنید (دکمه‌های پنل با شماره کار می‌کنند).
 var PERM_KEYS = ['report', 'samples', 'myreports', 'teachers', 'target', 'sky', 'districts', 'members'];
-var PERM_LABELS = ['📝 ارسال گزارش', '📚 نمونه گزارش‌ها', '📋 گزارش‌های من', '👨‍🏫 مدرسان من', '🎯 حدانتظار من', '🖥 اسکای روم', '🏛 عملکرد نواحی', '👥 اعضای نواحی'];
+var PERM_LABELS = ['📝 ارسال گزارش', '📚 نمونه گزارش‌ها', '📋 گزارش‌های من', '👨‍🏫 مدرسان من', '🎯 حدانتظار من', '🖥 درخواست کلاس', '🏛 عملکرد نواحی', '👥 اعضای نواحی'];
 // امکاناتی که فقط «مدیر» دارد (برای نقش‌های دیگر نه در منو می‌آید نه در پنل دسترسی) ؛ «مدیر» هیچ‌وقت گزارش نمی‌فرستد
 var MANAGER_ONLY_KEYS = ['districts', 'members'];
 var MANAGER_NEVER_KEYS = ['report'];

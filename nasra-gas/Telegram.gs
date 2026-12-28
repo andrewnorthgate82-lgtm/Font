@@ -326,17 +326,17 @@ function routePrivateMessage_(msg) {
     tgSend_(chatId, TXT.CANCELLED, isActiveEmployee_(u) || isAdminTg_(tg) ? mainMenuKb_(tg) : removeKb_());
     return;
   }
-  if (session.state.indexOf('sky:') === 0 && Object.keys(MENU).some(function (k) { return MENU[k] === text; })) { // دکمه منو وسط فرم اسکای روم ← فرم رها می‌شود
+  if ((session.state.indexOf('sky:') === 0 || session.state.indexOf('bell:') === 0) && Object.keys(MENU).some(function (k) { return MENU[k] === text; })) { // دکمه منو وسط فرم اسکای روم ← فرم رها می‌شود
     clearSession_(chatId, tg); session = getSession_(chatId, tg);
   }
   if (text === MENU.NEW_REPORT || text === MENU.NEW_REPORT_OLD) { menuNewReport_(msg); return; }
-  var mk = ['SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM', 'DISTRICTS', 'MEMBERS'].filter(function (k) { return MENU[k] === text; })[0];
+  var mk = text === '🖥 اسکای روم' ? 'SKYROOM' : ['SAMPLES', 'MY_REPORTS', 'MY_TEACHERS', 'MY_TARGET', 'SKYROOM', 'DISTRICTS', 'MEMBERS'].filter(function (k) { return MENU[k] === text; })[0];
   if (mk && featureBlocked_(chatId, tg, MENU_FEATURE[mk])) return; // 🔐 این بخش برای نقش همکار بسته است
   if (text === MENU.SAMPLES) { menuSamples_(msg); return; }
   if (text === MENU.MY_REPORTS) { menuMyReports_(msg); return; }
   if (text === MENU.MY_TEACHERS) { menuMyTeachers_(msg); return; }
   if (text === MENU.MY_TARGET) { menuMyTarget_(msg); return; }
-  if (text === MENU.SKYROOM) { menuSkyroom_(msg); return; }
+  if (text === MENU.SKYROOM || text === '🖥 اسکای روم') { if (denyEmployee_(msg.chat.id, msg.from.id)) bellMenu_(msg.chat.id); return; }
   if (text === MENU.DISTRICTS) { menuDistricts_(msg); return; } // 🏛 مدیر
   if (text === MENU.MEMBERS) { menuMembers_(msg); return; } // 👥 مدیر
 
@@ -344,6 +344,7 @@ function routePrivateMessage_(msg) {
   if (session.state === 'role:ask') { tgSend_(chatId, TXT.ROLE_USE_BUTTONS, rolesKb_()); return; }
   if (session.state.indexOf('adm:') === 0) { handleAdminText_(msg, session); return; } // فاز ۲: ورودی‌های پنل
   if (session.state.indexOf('form:') === 0) { handleFormText_(msg, session); return; }
+  if (session.state.indexOf('bell:') === 0) { bellText_(msg, session); return; }
   if (session.state.indexOf('sky:') === 0) { handleSkyText_(msg, session); return; } // 🖥 اسکای روم: عنوان دلخواه / کدملی
   fallbackPrivate_(msg);
 }
@@ -360,7 +361,7 @@ function routeGroupMessage_(msg) {
   if (session.state === 'review:manual') handleReviewManualText_(msg, session);
 }
 
-var CB_FEATURE = { 'sm:': 'samples', 'mr:': 'myreports', 'mt:': 'target', 'sk:': 'sky', 'md:': 'districts', 'mm:': 'members' };
+var CB_FEATURE = { 'bm:': 'sky', 'sm:': 'samples', 'mr:': 'myreports', 'mt:': 'target', 'sk:': 'sky', 'md:': 'districts', 'mm:': 'members' };
 function routeCallback_(cb) {
   var data = String(cb.data || '');
   var chatId = cb.message && cb.message.chat && cb.message.chat.id;
@@ -382,6 +383,7 @@ function routeCallback_(cb) {
   if (data.indexOf('md:') === 0) return handleDistrictsCb_(cb, session, data); // 🏛 عملکرد نواحی (مدیر)
   if (data.indexOf('mm:') === 0) return handleMembersCb_(cb, session, data); // 👥 اعضای نواحی (مدیر)
   if (data.indexOf('mt:') === 0) return handleTargetCb_(cb, session, data); // 🎯 حدانتظار من (۱ ماهه / ۳ ماهه)
+  if (data.indexOf('bm:') === 0) return bellCb_(cb, session, data);
   if (data.indexOf('sk:') === 0) return handleSkyCb_(cb, session, data); // 🖥 اسکای روم (فرم درخواست کلاس + دکمه‌های گروه ادمین‌ها)
   if (/^(ok|rj|mn|rs|rd|rb|rm|sc|rv|ry|rn):/.test(data)) return handleReviewCb_(cb, session, data); // rv/ry/rn: 🔄 تجدید نظر
   if (data.indexOf('rq:') === 0) return handleResendCb_(cb, data);

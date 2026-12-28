@@ -88,7 +88,7 @@ ok(sent.length === 1 && sent[0].p.reply_markup.keyboard, 'پیام رسید + م
 
 // ---------- /status ----------
 calls = msg(500, '/status');
-ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۱۳/.test(texts(calls)), '/status: سطر قفل و نسخه');
+ok(/🔒 ارسال گزارش: ⛔️ بسته برای 1 نقش \(مسئول نسرا برادر\) — باز شدن خودکار/.test(texts(calls)) && /نسخه ۱۴/.test(texts(calls)), '/status: سطر قفل و نسخه');
 
 // ---------- باز شدن خودکار ----------
 const L = JSON.parse(C.getSetting_('submit_lock')); L.until = today; C.setSetting_('submit_lock', JSON.stringify(L), '');
@@ -108,14 +108,14 @@ ok(!C.getSetting_('submit_lock'), 'باز کردن برای همه ← حذف ت
 calls = cb('A:qp', 500);
 ok(kbData(calls).some(x => x.startsWith('A:qr:0=مسئول فضای مجازی (⛔️ 1 بسته)')), 'فهرست نقش‌ها با تعداد بسته');
 calls = cb('A:qr:4', 500);
-ok(kbData(calls).includes('A:qf:4:5=✅ 🖥 اسکای روم'), 'امکانات نقش');
+ok(kbData(calls).includes('A:qf:4:5=✅ 🖥 درخواست کلاس'), 'امکانات نقش');
 cb('A:qf:4:5', 500); cb('A:qf:4:0', 500);
 ok(JSON.parse(C.getSetting_('role_perms'))['4'].sort().join() === 'report,sky', 'ذخیره امکانات بسته');
 calls = msg(700, '/start');
 let m = menuOf(calls);
 ok(m && m.indexOf(C.MENU.SKYROOM) === -1 && m.indexOf(C.MENU.NEW_REPORT) === -1 && m.indexOf(C.MENU.MY_REPORTS) !== -1, 'منوی برادر بدون اسکای روم و ارسال: ' + m);
 calls = msg(700, C.MENU.SKYROOM);
-ok(/«🖥 اسکای روم» برای نقش شما فعال نیست/.test(texts(calls)), 'دکمه منوی قدیمی ← پیام');
+ok(/«🖥 درخواست کلاس» برای نقش شما فعال نیست/.test(texts(calls)), 'دکمه منوی قدیمی ← پیام');
 calls = cb('sk:new', 700);
 ok(/فعال نیست/.test(texts(calls)) && calls.some(c => c.method === 'answerCallbackQuery'), 'دکمه پیام قدیمی ← پیام');
 calls = msg(700, C.MENU.NEW_REPORT);

@@ -853,8 +853,11 @@ function runTests() {
 
   check('۳۶) 🖥 اسکای روم: منو، کدملی، تاریخ پایان، تقویم و متن درخواست (عیناً قالب)', function () {
     function bytes(x) { return unescape(encodeURIComponent(x)).length; }
+    var sample = [{status:'reserved', link:BELL_LINKS[0], start_jalali:'1405/08/29', class_time:'23:30', duration_minutes:120}];
+    eq(bellFree_(14050830, '00:00', 60, sample), 1, 'تداخل پس از نیمه شب');
+    eq(bellFree_(14050830, '01:30', 60, sample), 0, 'مرز پایان آزاد است');
     var full = [].concat.apply([], mainMenuKb_().keyboard).map(function (b) { return b.text; });
-    ok(full.indexOf(MENU.SKYROOM) !== -1 && MENU.SKYROOM === '🖥 اسکای روم', 'دکمه «🖥 اسکای روم» در منو');
+    ok(full.indexOf(MENU.SKYROOM) !== -1 && MENU.SKYROOM === '🖥 درخواست کلاس', 'دکمه درخواست کلاس در منو');
     eq(skyMenuKb_().inline_keyboard.map(function (r) { return r[0].text; }).join('|'), '📝 درخواست کلاس|📘 آموزش مدیریت کلاس', 'دو دکمه اسکای روم');
     ok(nationalCodeValid_('0011788501') && !nationalCodeValid_('0011788502') && !nationalCodeValid_('1111111111') && !nationalCodeValid_('12345'), 'کنترل کدملی');
     var pc = parseNationalCodes_('۰۰۱۱۷۸۸۵۰۱، 12345\n11788501');

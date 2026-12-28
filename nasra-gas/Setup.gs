@@ -273,7 +273,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۱۳ — مدیر رسانه محله استان';
+var CODE_VERSION = 'نسخه ۱۴ — درخواست کلاس بل‌میت';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -284,6 +284,7 @@ function liveVersionText_() {
 // ---------- بررسی نصب: کدام فایل جا افتاده، ناقص چسبانده شده یا هنوز نسخه قدیمی است ----------
 // فقط از typeof استفاده می‌کند تا حتی وقتی فایلی کلاً نیست، خودش خطا ندهد. Run ← checkInstall
 var INSTALL_MARKERS = [
+  ['BellMeet', ['bellCb_', 'bellText_', 'bellFree_', 'bellSubmit_', 'bellDailyJobs']],
   ['Config', ['getProp_', 'normalizeName_', 'instructorNameIssue_', 'SUBJECT_SUGGESTIONS', 'canSubmitReports_', 'positionButtons_', 'TXT', 'CFG', 'SHEETS', 'MENU', 'featureAllowed_', 'submitLockedFor_', 'lockStatusLine_', 'PERM_KEYS', 'isManager_', 'permKeysFor_', 'DISTRICT_POSITIONS']],
   ['Caption', ['buildCaption_', 'buildCaptionV2_', 'buildCaptionV1_', 'typeFlow_', 'typeFlowV2_', 'CLASS_SUBS', 'TARGET_TYPES', 'EMPOWER_AUDIENCES', 'EMPOWER_ARKAN', 'empowerKindOf_', 'TEACHER_ACTS', 'audienceOptions_', 'audienceOf_', 'retypePatch_', 'targetOf_', 'empowerOrgOf_']],
   ['Db', ['ss_', 'readTable_', 'appendRow_', 'getSession_', 'getReportMedia_']],
@@ -300,6 +301,7 @@ var INSTALL_MARKERS = [
 ];
 // تغییرهایی که تابع تازه‌ای نساخته‌اند (فقط داخل تابع یا ثابت قبلی‌اند): [فایل، نام تابع/ثابت، تکه‌ای که در نسخه تازه هست]
 var INSTALL_CONTENT = [
+  ['Config', 'MENU', 'درخواست کلاس'], ['Config', 'SHEETS', 'duration_minutes'], ['Telegram', 'routeCallback_', 'bellCb_'], ['Automation', 'ensureAutomationTriggers_', 'bellDailyJobs'], ['BellMeet', 'bellSubmit_', 'bellFree_'],
   ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'], ['Config', 'MENU', 'SKYROOM'], ['Config', 'SHEETS', 'ClassRequests'],
   ['Caption', 'formFlow_', 'target'],
   ['Telegram', 'routeCallback_', "'mt:'"], ['Telegram', 'mainMenuKb_', 'MY_TARGET'],
