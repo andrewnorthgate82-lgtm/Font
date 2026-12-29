@@ -311,23 +311,26 @@ function xlsxBook_(sheets) {
 }
 
 // ---------- ارسال بی‌سروصدا (بدون نوشتن هر خطا در Logs) و ارسال فایل ----------
-function tgSendQuiet_(chatId, text, replyMarkup) {
-  var token = getProp_('BOT_TOKEN'), p = { chat_id: chatId, text: text };
-  if (replyMarkup) p.reply_markup = replyMarkup;
+function tgSendPayloadQuiet_(method, p) {
+  var token = getProp_('BOT_TOKEN');
   for (var attempt = 0; attempt < 2; attempt++) {
     bumpFetchCounter_();
     var res, body = {};
     try {
-      res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/sendMessage', {
+      res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + method, {
         method: 'post', contentType: 'application/json', payload: JSON.stringify(p), muteHttpExceptions: true
       });
       body = JSON.parse(res.getContentText());
     } catch (e) { Utilities.sleep(1000); continue; }
     if (body.ok) return true;
     if (res.getResponseCode() === 429) { Utilities.sleep(Math.min(num_(body.parameters && body.parameters.retry_after) || 1, 30) * 1000); continue; }
-    return false; // 403 = کاربر بات را بلاک کرده یا هرگز استارت نزده
+    return false;
   }
   return false;
+}
+function tgSendQuiet_(chatId, text, replyMarkup) {
+  var p = { chat_id: chatId, text: text }; if (replyMarkup) p.reply_markup = replyMarkup;
+  return tgSendPayloadQuiet_('sendMessage', p);
 }
 function tgSendDocument_(chatId, blob, caption) {
   bumpFetchCounter_();
@@ -1099,24 +1102,44 @@ function sendMonthlySummary_(reports, jy, jm) {
 }
 
 // ---------- پیام همگانی (صف + تریگر یک‌باره تا doPost معطل نشود) ----------
+// یک پیوست در هر پیام؛ متن بلندتر از سقف کپشن جداگانه و پیش از پیوست ارسال می‌شود.
+function broadcastSend_(chatId, job, quiet) {
+  var media = job.media, text = '📣 پیام از معاونت نسرا:' + (job.text ? '\n\n' + job.text : ''), kb = quiet ? mainMenuKb_(chatId) : null;
+  function send(method, payload) { return quiet ? tgSendPayloadQuiet_(method, payload) : !!tgCall_(method, payload); }
+  if (!media) { var tp = { chat_id: chatId, text: text }; if (kb) tp.reply_markup = kb; return { ok: send('sendMessage', tp), partial: false }; }
+  var methods = { photo: 'sendPhoto', video: 'sendVideo', document: 'sendDocument', audio: 'sendAudio', voice: 'sendVoice', animation: 'sendAnimation' };
+  if (!methods[media.kind] || !media.file_id) return { ok: false, partial: false };
+  var separate = text.length > 1024, first = false;
+  if (separate) { first = send('sendMessage', { chat_id: chatId, text: text }); if (!first) return { ok: false, partial: false }; }
+  var p = { chat_id: chatId }; p[media.kind] = media.file_id;
+  if (!separate) p.caption = text;
+  if (kb) p.reply_markup = kb;
+  var sent = send(methods[media.kind], p);
+  return { ok: sent, partial: first && !sent };
+}
 function broadcastJob_() { var s = getProp_(AUTO.BC_PROP); if (!s) return null; try { return JSON.parse(s); } catch (e) { return null; } }
-function enqueueBroadcast_(byTg, text, ids, label) {
+function enqueueBroadcast_(byTg, text, ids, label, media) {
   var cur = broadcastJob_();
   if (cur && cur.pos < cur.ids.length) return { ok: false, msg: 'یک پیام همگانی هنوز در حال ارسال است (' + cur.pos + ' از ' + cur.ids.length + '). بعد از پایانش دوباره تلاش کنید.' };
   if (!ids.length) return { ok: false, msg: 'هیچ گیرنده فعالی پیدا نشد.' };
   var job = { by: num_(byTg), text: String(text).slice(0, AUTO.BC_MAX_CHARS), ids: ids, pos: 0, ok: 0, fail: 0, label: label, at: nowStr_() };
-  setProp_(AUTO.BC_PROP, JSON.stringify(job));
-  ScriptApp.newTrigger(AUTO.BC_HANDLER).timeBased().after(5000).create();
+  if (media) job.media = { kind: media.kind, file_id: media.file_id };
+  var serialized = JSON.stringify(job);
+  if (unescape(encodeURIComponent(serialized)).length > 9000) return { ok: false, msg: 'پیام یا تعداد گیرندگان برای صف بیش از حد است؛ متن را کوتاه‌تر کنید.' };
+  setProp_(AUTO.BC_PROP, serialized);
+  try { ScriptApp.newTrigger(AUTO.BC_HANDLER).timeBased().after(5000).create(); }
+  catch (e) { PropertiesService.getScriptProperties().deleteProperty(AUTO.BC_PROP); return { ok: false, msg: 'ساخت تریگر ارسال ناموفق بود؛ مجوزهای Apps Script را بررسی کنید.' }; }
   return { ok: true, count: ids.length };
 }
 function processBroadcastQueue() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === AUTO.BC_HANDLER) ScriptApp.deleteTrigger(t); });
   var job = broadcastJob_();
   if (!job) return;
-  var start = Date.now(), msg = '📣 پیام از معاونت نسرا:\n\n' + job.text, sentNow = 0;
+  var start = Date.now(), sentNow = 0;
   while (job.pos < job.ids.length && (Date.now() - start < AUTO.RUN_BUDGET_MS || sentNow === 0)) { // هر اجرا حداقل یک پیام جلو می‌رود
     sentNow++;
-    if (tgSendQuiet_(job.ids[job.pos], msg, mainMenuKb_(job.ids[job.pos]))) job.ok++; else job.fail++; // منوی تازه هم همراه پیام می‌رسد
+    var delivery = broadcastSend_(job.ids[job.pos], job, true);
+    if (delivery.ok) job.ok++; else { job.fail++; if (delivery.partial) job.partial = num_(job.partial) + 1; }
     job.pos++;
     if (job.pos % 20 === 0) setProp_(AUTO.BC_PROP, JSON.stringify(job)); // ذخیره پیشرفت
     Utilities.sleep(40);
@@ -1129,5 +1152,6 @@ function processBroadcastQueue() {
   PropertiesService.getScriptProperties().deleteProperty(AUTO.BC_PROP);
   log_('warn', 'broadcast-done', job.label + ': ok ' + job.ok + ', fail ' + job.fail + ' (by ' + job.by + ')', '');
   tgSend_(job.by, '✅ پیام همگانی (' + job.label + ') ارسال شد.\nموفق: ' + job.ok + ' نفر' +
-    (job.fail ? '\nناموفق: ' + job.fail + ' نفر (معمولاً کسانی که بات را بلاک کرده یا هرگز استارت نزده‌اند)' : ''));
+    (job.fail ? '\nناموفق: ' + job.fail + ' نفر (ممکن است بات را بلاک کرده باشند یا ارسال پیوست ناموفق شده باشد)' : '') +
+    (job.partial ? '\n⚠️ از ناموفق‌ها، ' + job.partial + ' نفر فقط متن را دریافت کردند و پیوست نرسید.' : ''));
 }

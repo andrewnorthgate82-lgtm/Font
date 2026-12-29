@@ -433,7 +433,7 @@ function runTests() {
     eq(broadcastRecipients_(users, admins, 'all').join(','), '11,12', 'همه فعال‌ها، بدون تکرار و بدون بی‌شهرستان');
     eq(broadcastRecipients_(users, admins, 'city', 2).join(','), '12', 'یک شهرستان');
     eq(broadcastRecipients_(users, admins, 'admins').join(','), '90', 'فقط ادمین‌های فعال');
-    ['A:b', 'A:ba', 'A:bm', 'A:bc:3', 'A:bC:32', 'A:bs', 'A:k', 'A:kb', 'A:kr', 'A:kt'].forEach(function (d) {
+    ['A:b', 'A:ba', 'A:bm', 'A:bc:3', 'A:bC:32', 'A:bp', 'A:bs', 'A:k', 'A:kb', 'A:kr', 'A:kt'].forEach(function (d) {
       ok(unescape(encodeURIComponent(d)).length <= 64, 'طول ' + d);
     });
     var ids = [], i, text = '';
@@ -441,6 +441,9 @@ function runTests() {
     for (i = 0; i < AUTO.BC_MAX_CHARS; i++) text += 'س';
     var job = JSON.stringify({ by: 7000000000, text: text, ids: ids, pos: 199, ok: 199, fail: 0, label: 'همکاران فریدون شهر', at: '2026-10-26 10:00:00' });
     ok(unescape(encodeURIComponent(job)).length < 9 * 1024, 'صف پیام همگانی (۲۰۰ نفر، طولانی‌ترین متن) در سقف ۹KB هر Script Property جا می‌شود');
+    ok(typeof broadcastSend_ === 'function' && typeof handleBroadcastMedia_ === 'function', 'پشتیبانی پیوست پیام همگانی');
+    ok(String(broadcastSend_).indexOf('sendVoice') >= 0 && String(broadcastSend_).indexOf('sendDocument') >= 0, 'ارسال ویس و فایل');
+    ok(String(handleBroadcastMedia_).indexOf('media_group_id') >= 0, 'آلبوم ناخواسته رد می‌شود');
   });
 
   check('۲۱) دوره گزارش هر ماه: ۲۱ ماه قبل تا ۲۰ همان ماه (همه ۱۲ ماه، عبور از سال، اسفند کبیسه)', function () {

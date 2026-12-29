@@ -288,6 +288,11 @@ function routePrivateMessage_(msg) {
     handleContact_(msg); return;
   }
 
+  // رسانه پیام همگانی باید قبل از مسیریاب پیوست گزارش دریافت شود.
+  if ((session.state === 'adm:bcText' || session.state === 'adm:bcMedia') && (formMediaOf_(msg) || msg.video_note || msg.sticker)) {
+    handleBroadcastMedia_(msg, session); return;
+  }
+
   // پیوست گزارش: عکس، ویدیو، فایل، صوت، پیام صوتی یا گیف (استیکر و ویدیوی دایره‌ای فقط در قدم ۱ پیام راهنما می‌گیرند)
   if (formMediaOf_(msg) || msg.video_note || msg.sticker) {
     if (session.state === 'form:photos') { handleFormMedia_(msg, session); return; }

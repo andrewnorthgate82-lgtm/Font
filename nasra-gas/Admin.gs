@@ -264,7 +264,7 @@ function handleAdminCb_(cb, s, data) {
   if (/^(sx|xm|xs|xc|xg|xa|xf)$/.test(p)) { handleExcelCb_(cb, parts, chatId, mid); return; }
 
   // فاز ۳: پیام همگانی و بکاپ/خودکارها (فقط سوپرادمین)
-  if (/^(b|ba|bm|bc|bC|bs|k|kb|kr|kt)$/.test(p)) {
+  if (/^(b|ba|bm|bc|bC|bp|bs|k|kb|kr|kt)$/.test(p)) {
     if (!isSuperTg_(tg)) { tgAnswerCb_(cb.id, 'این بخش فقط برای سوپرادمین است.', true); return; }
     handlePhase3Cb_(cb, s, prev, p, a, chatId, tg, mid);
     return;
@@ -456,16 +456,14 @@ function handleAdminText_(msg, s) {
   }
   if (st === 'adm:bcText') {
     if (!isSuperTg_(tg)) { clearSession_(chatId, tg); tgSend_(chatId, TXT.NO_ACCESS); return; }
-    var body = String(msg.text || '').trim(); // متن خام (با همان خط‌ها و نیم‌فاصله‌ها)
+    var body = String(msg.text || '').trim();
     if (!body) { tgSend_(chatId, 'متن پیام خالی است؛ دوباره بنویسید.'); return; }
-    if (body.length > AUTO.BC_MAX_CHARS) { tgSend_(chatId, '⚠️ متن ' + body.length + ' حرف است؛ حداکثر ' + AUTO.BC_MAX_CHARS + ' حرف مجاز است. کوتاه‌ترش کنید و دوباره بفرستید.'); return; }
-    var ids = broadcastRecipients_(readTable_('Users'), readTable_('Admins'), d.aud, d.cityId);
-    s.state = 'adm:bcReady'; s.data = { aud: d.aud, cityId: d.cityId, text: body, label: d.label };
-    saveSession_(chatId, tg, s);
-    tgSend_(chatId, '👁 پیش‌نمایش پیام همگانی — گیرندگان: ' + d.label + ' (' + ids.length + ' نفر)\n—\n📣 پیام از معاونت نسرا:\n\n' + body + '\n—',
-      ikb_([[btn_('✅ ارسال برای ' + ids.length + ' نفر', 'A:bs')], [btn_('✏️ نوشتن دوباره', 'A:b'), btn_('❌ انصراف', 'A:m')]]));
+    if (body.length > AUTO.BC_MAX_CHARS) { tgSend_(chatId, '⚠️ حداکثر ' + AUTO.BC_MAX_CHARS + ' حرف مجاز است. متن را کوتاه‌تر کنید.'); return; }
+    d.text = body; s.state = 'adm:bcMedia'; s.data = d; saveSession_(chatId, tg, s);
+    tgSend_(chatId, '📎 در صورت نیاز یک عکس، ویدئو، فایل، صوت یا ویس بدون کپشن بفرستید؛ یا برای پیام متنی «بدون پیوست» را بزنید.', ikb_([[btn_('➡️ بدون پیوست', 'A:bp')], [btn_('❌ انصراف', 'A:m')]]));
     return;
   }
+  if (st === 'adm:bcMedia') { tgSend_(chatId, 'لطفاً یک پیوست بدون کپشن بفرستید یا «بدون پیوست» را بزنید. برای شروع دوباره /admin را بزنید.'); return; }
   if (st === 'adm:lockMsg') { // ✍️ پیام بستن ارسال گزارش
     if (!isSuperTg_(tg)) { clearSession_(chatId, tg); tgSend_(chatId, TXT.NO_ACCESS); return; }
     var lm = String(msg.text || '').trim(), L0 = submitLock_();
@@ -1316,13 +1314,39 @@ function removeAdmin_(targetTg, byTg) {
   return { ok: true };
 }
 
+// پیش‌نمایش دقیق ارسال پیش از تأیید؛ در صورت شکست رسانه، پیش‌نویس باقی می‌ماند.
+function broadcastPreview_(chatId, tg, s, d) {
+  var ids = broadcastRecipients_(readTable_('Users'), readTable_('Admins'), d.aud, d.cityId);
+  tgSend_(chatId, '👁 پیش‌نمایش پیام همگانی — گیرندگان: ' + d.label + ' (' + ids.length + ' نفر)');
+  var result = broadcastSend_(chatId, { text: d.text || '', media: d.media || null }, false);
+  if (!result.ok) {
+    s.state = d.media && !d.text ? 'adm:bcText' : 'adm:bcMedia'; s.data = d; saveSession_(chatId, tg, s);
+    tgSend_(chatId, '⚠️ نمایش پیش‌نمایش ناموفق بود؛ پیوست را دوباره بفرستید یا از /admin دوباره شروع کنید. هیچ پیام همگانی ارسال نشده است.'); return;
+  }
+  s.state = 'adm:bcReady'; s.data = d; saveSession_(chatId, tg, s);
+  tgSend_(chatId, 'آیا پیام بالا برای ' + ids.length + ' نفر ارسال شود؟', ikb_([[btn_('✅ ارسال برای ' + ids.length + ' نفر', 'A:bs')], [btn_('✏️ شروع دوباره', 'A:b'), btn_('❌ انصراف', 'A:m')]]));
+}
+function handleBroadcastMedia_(msg, s) {
+  var chatId = msg.chat.id, tg = msg.from.id, d = s.data || {};
+  if (!isSuperTg_(tg)) { clearSession_(chatId, tg); tgSend_(chatId, TXT.NO_ACCESS); return; }
+  if (msg.media_group_id) { if (!mediaGroupSeen_(msg.media_group_id)) tgSend_(chatId, '⚠️ آلبوم پشتیبانی نمی‌شود؛ فقط یک پیوست را جداگانه بفرستید.'); return; }
+  var item = formMediaOf_(msg);
+  if (!item || !item.file_id || item.file_id.length > 1024) { tgSend_(chatId, '⚠️ این نوع پیوست پشتیبانی نمی‌شود. عکس، ویدئو، فایل، صوت یا ویس بفرستید.'); return; }
+  var caption = String(msg.caption || '').trim();
+  if (s.state === 'adm:bcMedia' && caption) { tgSend_(chatId, 'متن قبلاً ثبت شده است؛ لطفاً پیوست را بدون کپشن بفرستید.'); return; }
+  if (caption.length > AUTO.BC_MAX_CHARS) { tgSend_(chatId, '⚠️ متن بیش از حد طولانی است.'); return; }
+  if (s.state === 'adm:bcText') d.text = caption;
+  d.media = { kind: item.kind, file_id: item.file_id };
+  broadcastPreview_(chatId, tg, s, d);
+}
+
 // ---------- فاز ۳: پیام همگانی و بکاپ/خودکارها (فقط سوپرادمین) ----------
 function handlePhase3Cb_(cb, s, prev, p, a, chatId, tg, mid) {
   if (p === 'b') { // انتخاب گیرندگان
     tgAnswerCb_(cb.id);
     var users = readTable_('Users'), admins = readTable_('Admins'), job = broadcastJob_();
     var nAll = broadcastRecipients_(users, admins, 'all').length, nAdm = broadcastRecipients_(users, admins, 'admins').length;
-    panelOut_(chatId, mid, '📣 پیام همگانی\nپیام فقط متنی است و با عنوان «📣 پیام از معاونت نسرا» برای هر نفر جداگانه در چت خصوصی بات فرستاده می‌شود.' +
+    panelOut_(chatId, mid, '📣 پیام همگانی\nمتن با یک پیوست اختیاری (عکس، ویدئو، فایل، صوت یا ویس) و با عنوان «📣 پیام از معاونت نسرا» برای هر نفر جداگانه در چت خصوصی بات فرستاده می‌شود.' +
       (job ? '\n\n⏳ یک پیام همگانی در حال ارسال است: ' + job.pos + ' از ' + job.ids.length : '') + '\n\nگیرندگان را انتخاب کنید:',
       ikb_([[btn_('👥 همه همکاران فعال (' + nAll + ')', 'A:ba')], [btn_('🏙 همکاران یک شهرستان', 'A:bc:0')],
         [btn_('🛡 فقط ادمین‌ها (' + nAdm + ')', 'A:bm')], homeRow_()]));
@@ -1340,15 +1364,19 @@ function handlePhase3Cb_(cb, s, prev, p, a, chatId, tg, mid) {
     s.state = 'adm:bcText'; s.data = { aud: aud, cityId: cty ? num_(cty.city_id) : 0, label: label };
     saveSession_(chatId, tg, s);
     tgAnswerCb_(cb.id);
-    panelOut_(chatId, mid, '✍️ گیرندگان: ' + label + '\nمتن پیام را بنویسید و بفرستید (حداکثر ' + AUTO.BC_MAX_CHARS + ' حرف). قبل از ارسال، پیش‌نمایش نشان داده می‌شود.',
+    panelOut_(chatId, mid, '✍️ گیرندگان: ' + label + '\nمتن را بفرستید و بعد یک پیوست اختیاری اضافه کنید؛ یا یک پیوست با متن در کپشن بفرستید. حداکثر متن ' + AUTO.BC_MAX_CHARS + ' حرف. هر بار فقط یک پیوست (نه آلبوم). قبل از ارسال، پیش‌نمایش می‌بینید.',
       ikb_([[btn_('↩️ انصراف', 'A:b')]]));
     return;
   }
+  if (p === 'bp') { // پیام فقط متنی؛ تأیید نهایی هنوز انجام نشده است
+    if (prev.state !== 'adm:bcMedia' || !prev.data.text) { tgAnswerCb_(cb.id, 'این پیش‌نویس دیگر فعال نیست.', true); return; }
+    tgAnswerCb_(cb.id); broadcastPreview_(chatId, tg, s, prev.data); return;
+  }
   if (p === 'bs') { // ارسال نهایی — پیش‌نویس در حالت قبلی (adm:bcReady) است؛ کلیک دوم چیزی نمی‌فرستد
-    if (prev.state !== 'adm:bcReady' || !prev.data.text) { tgAnswerCb_(cb.id, 'این پیش‌نمایش دیگر معتبر نیست؛ از «📣 پیام همگانی» دوباره شروع کنید.', true); return; }
+    if (prev.state !== 'adm:bcReady' || (!prev.data.text && !prev.data.media)) { tgAnswerCb_(cb.id, 'این پیش‌نمایش دیگر معتبر نیست؛ از «📣 پیام همگانی» دوباره شروع کنید.', true); return; }
     var ids = broadcastRecipients_(readTable_('Users'), readTable_('Admins'), prev.data.aud, prev.data.cityId);
-    var q = enqueueBroadcast_(tg, prev.data.text, ids, prev.data.label);
-    if (!q.ok) { tgAnswerCb_(cb.id, q.msg, true); return; }
+    var q = enqueueBroadcast_(tg, prev.data.text || '', ids, prev.data.label, prev.data.media);
+    if (!q.ok) { s.state = prev.state; s.data = prev.data; saveSession_(chatId, tg, s); tgAnswerCb_(cb.id, q.msg, true); return; }
     tgAnswerCb_(cb.id, 'در صف ارسال قرار گرفت');
     panelOut_(chatId, mid, '✅ پیام همگانی برای ' + q.count + ' نفر در صف ارسال قرار گرفت.\nارسال تا ۱–۲ دقیقه دیگر شروع می‌شود و پایانش را همین‌جا خبر می‌دهم.', ikb_([homeRow_()]));
     return;

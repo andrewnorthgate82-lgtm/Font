@@ -273,7 +273,7 @@ function handleStatus_(msg) {
 }
 // نسخه کدی که بات «واقعاً» با آن کار می‌کند (Deploy شده). checkInstall در ویرایشگر کد ذخیره‌شده را می‌سنجد؛
 // این سطر در /status همان بررسی را روی نسخه منتشرشده انجام می‌دهد ← اگر فایل‌ها را چسبانده‌اید ولی New version نزده‌اید، این‌جا معلوم می‌شود.
-var CODE_VERSION = 'نسخه ۱۵ — درخواست کلاس بل‌میت';
+var CODE_VERSION = 'نسخه ۱۶ — پیام همگانی با پیوست';
 function liveVersionText_() {
   var p = installProblems_();
   return '• نسخه کد در حال اجرا: ' + CODE_VERSION + '\n' + (p.length
@@ -293,14 +293,15 @@ var INSTALL_MARKERS = [
   ['Registration', ['menuMyReports_', 'menuMyTeachers_', 'handleRoleCb_', 'myReportText_', 'mySidesRow_', 'menuMyTarget_', 'targetText_', 'handleTargetCb_', 'handleDistrictsCb_', 'handleMembersCb_', 'districtMembersText_']],
   ['ReportForm', ['startReport_', 'showStep_', 'resetTypeFields_', 'handleFormMedia_', 'targetRows_', 'handlePendingCb_', 'formDataFromReport_', 'withdrawReviewMsgs_']],
   ['Review', ['publishReport_', 'sendReportToReview_', 'scoreKb_', 'resendForReview_', 'decidedKb_', 'reconsiderReport_', 'deleteChannelPosts_', 'stripPendingBtns_', 'staleReviewMsg_']],
-  ['Admin', ['handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleTopTeachersCb_', 'topMonthKb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
-  ['Automation', ['installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_', 'topTeachers_', 'topWeight_', 'sendTopExcel_', 'topSpan_']],
+  ['Admin', ['handleBroadcastMedia_', 'broadcastPreview_', 'handleAdminCb_', 'reportEditFields_', 'handleSampleCb_', 'extraChannels_', 'monthScores_', 'showCityRoles_', 'handleSpanCb_', 'handleCardCb_', 'teachersMenuKb_', 'handleActiveTeachersCb_', 'handleTopTeachersCb_', 'topMonthKb_', 'handleAccessCb_', 'showLockPanel_', 'accessNotifyText_']],
+  ['Automation', ['broadcastSend_', 'tgSendPayloadQuiet_', 'installPhase4', 'excelSheets_', 'excelAudience_', 'dailyJobs', 'nightlyBackup', 'sideQuality_', 'sendStaffExcel_', 'makeSpan_', 'cardResult_', 'cardKey_', 'teacherActivity_', 'sendActiveExcel_', 'topTeachers_', 'topWeight_', 'sendTopExcel_', 'topSpan_']],
   ['Setup', ['setup', 'ensureSheets_', 'setWebhook', 'liveVersionText_', 'handleTopicCommand_', 'handleTopicCb_', 'topicsStatusText_']],
   ['Skyroom', ['menuSkyroom_', 'handleSkyCb_', 'handleSkyText_', 'handleSkyGroupText_', 'skyRequestText_', 'nationalCodeValid_', 'SKY_ADMIN_ID']],
   ['Tests', ['runTests']]
 ];
 // تغییرهایی که تابع تازه‌ای نساخته‌اند (فقط داخل تابع یا ثابت قبلی‌اند): [فایل، نام تابع/ثابت، تکه‌ای که در نسخه تازه هست]
 var INSTALL_CONTENT = [
+  ['Tests', 'runTests', 'پشتیبانی پیوست پیام همگانی'], ['Automation', 'broadcastSend_', 'sendVoice'], ['Automation', 'processBroadcastQueue', 'broadcastSend_'], ['Admin', 'handleBroadcastMedia_', 'media_group_id'], ['Telegram', 'routePrivateMessage_', 'handleBroadcastMedia_'],
   ['Tests', 'runTests', 'فرم بدون عنوان'], ['BellMeet', 'bellShow_', 'bm:today'], ['BellMeet', 'bellSubmit_', 'کلاس جدید امروز'], ['Telegram', 'routePrivateMessage_', 'منوی شما به‌روز شد'],
   ['Config', 'MENU', 'درخواست کلاس'], ['Config', 'SHEETS', 'duration_minutes'], ['Telegram', 'routeCallback_', 'bellCb_'], ['Automation', 'ensureAutomationTriggers_', 'bellDailyJobs'], ['BellMeet', 'bellSubmit_', 'bellFree_'],
   ['Config', 'MENU', 'MY_TARGET'], ['Config', 'TXT', 'ASK_TARGET'], ['Config', 'MENU', 'SKYROOM'], ['Config', 'SHEETS', 'ClassRequests'],
